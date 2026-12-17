@@ -1,23 +1,29 @@
 class_name Textures
 extends RefCounted
 ## HD texture set with a loader-first design: every accessor loads a real
-## generated PNG from res://assets/textures/ when one exists, and otherwise
-## paints a high-quality seamless texture in code. Results are cached for
-## the whole run, so each texture is built at most once.
+## generated PNG from res://assets/textures/ when one exists, then a PNG
+## cached in user:// from an earlier launch, and only otherwise paints a
+## high-quality seamless texture in code and writes it to that cache.
+## Results are cached in memory for the whole run, so each texture is built
+## at most once per process and at most once per install.
 ##
 ## The procedural painters use tileable multi-octave value noise: each
 ## octave's lattice wraps at the texture edge, so every texture repeats
 ## without a seam. Noise rows are generated in one pass per row (row
-## constants are computed once per octave), keeping each 512x512 texture to
-## roughly a second on a phone-class CPU.
+## constants are computed once per octave); a 512x512 paint takes about a
+## second in GDScript, which is why the result is cached on disk.
 
 
 ## Folder the generated PNGs live in (empty until real assets are dropped in).
 const DIR := "res://assets/textures/"
 
-## Edge length of the procedural fallbacks, in pixels. 512 keeps the startup
-## paint time small on mobile while staying 8x the old 64x64 procedural map.
+## Edge length of the procedural fallbacks, in pixels. 512 keeps the paint
+## time small while staying 8x the old 64x64 procedural map.
 const SIZE := 512
+
+## Where painted fallbacks are cached between launches. The version segment
+## lets a future painter change invalidate old files by bumping it.
+static var cache_dir := "user://texture_cache/v1/"
 
 static var _cache: Dictionary = {}
 
@@ -59,23 +65,44 @@ static func procedural_texture(name: String) -> Texture2D:
 	return texture
 
 
-## PNG first, procedural fallback second, cached per name.
+## PNG from res:// first, then the user:// cache, then paint and cache.
 static func _texture(name: String) -> Texture2D:
 	if _cache.has(name):
 		return _cache[name]
-	var texture := _load_png(name)
+	var texture := _load_png(DIR + name + ".png")
+	if texture == null:
+		texture = _load_cached(name)
 	if texture == null:
 		texture = procedural_texture(name)
+		_save_cached(name, texture.get_image())
 	_cache[name] = texture
 	return texture
 
 
 ## Loads res://assets/textures/<name>.png, or null when it is not there.
-static func _load_png(name: String) -> Texture2D:
-	var path := DIR + name + ".png"
+static func _load_png(path: String) -> Texture2D:
 	if not FileAccess.file_exists(path):
 		return null
 	return load(path) as Texture2D
+
+
+## Loads the user:// cache copy, or null when this is the first launch.
+## user:// files are not imported by Godot, so the PNG is decoded directly.
+static func _load_cached(name: String) -> Texture2D:
+	var path := cache_dir + name + ".png"
+	if not FileAccess.file_exists(path):
+		return null
+	var image := Image.load_from_file(path)
+	if image == null:
+		return null
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+
+## Writes a painted fallback to the user:// cache for the next launch.
+static func _save_cached(name: String, image: Image) -> void:
+	DirAccess.make_dir_recursive_absolute(cache_dir)
+	image.save_png(cache_dir + name + ".png")
 
 
 # ---------------------------------------------------------------------------

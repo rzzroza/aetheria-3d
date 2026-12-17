@@ -40,14 +40,51 @@ func test_every_accessor_returns_texture() -> void:
 
 
 func test_fallback_when_png_missing() -> void:
-	# No generated PNGs exist yet: each accessor must serve the procedural
-	# texture instead of null.
+	# No generated PNGs exist yet: each accessor must still serve a texture
+	# (the user:// cache or a fresh paint), never null.
 	for name in NAMES:
 		if FileAccess.file_exists(Textures.DIR + name + ".png"):
 			continue
-		var procedural := Textures.procedural_texture(name)
-		check(procedural != null, "no procedural fallback for " + name)
-		check_eq(_accessor(name), procedural, "%s did not fall back to its procedural texture" % name)
+		check(Textures.procedural_texture(name) != null, "no procedural fallback for " + name)
+		check(_accessor(name) != null, "%s returned null with no PNG" % name)
+
+
+func test_disk_cache_written_then_read_back() -> void:
+	# A real generated PNG takes priority over the cache, so only exercise
+	# the cache path when none was dropped in.
+	if FileAccess.file_exists(Textures.DIR + "bark.png"):
+		return
+	var saved_dir: String = Textures.cache_dir
+	var saved_cache: Dictionary = Textures._cache.duplicate()
+	Textures.cache_dir = "user://test_texture_cache/"
+	_remove_cache_files()
+	Textures._cache.clear()
+	var first := Textures.bark()
+	check(first != null, "first access returns a texture")
+	var cached_path: String = Textures.cache_dir + "bark.png"
+	check(FileAccess.file_exists(cached_path), "first access must write the disk cache")
+	# Recolour the cached file: a cache hit has to serve these pixels.
+	var marker := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	marker.fill(Color(1.0, 0.0, 0.0))
+	marker.save_png(cached_path)
+	Textures._cache.clear()
+	var second := Textures.bark()
+	check(second != null, "second access returns a texture")
+	if second != null:
+		check_almost(second.get_image().get_pixel(0, 0).r, 1.0, 1e-6,
+				"second access must read the disk cache, not repaint")
+	_remove_cache_files()
+	Textures.cache_dir = saved_dir
+	Textures._cache = saved_cache
+
+
+## Deletes every file in the test cache dir (no-op when it does not exist).
+func _remove_cache_files() -> void:
+	var dir := DirAccess.open(Textures.cache_dir)
+	if dir == null:
+		return
+	for file in dir.get_files():
+		dir.remove(file)
 
 
 func test_procedural_textures_are_hd() -> void:
