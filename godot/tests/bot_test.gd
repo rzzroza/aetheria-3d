@@ -214,6 +214,122 @@ func test_edge_intent_fires_once_per_decision() -> void:
 
 
 # ---------------------------------------------------------------------------
+# Task 25: combat, survival and sleep
+# ---------------------------------------------------------------------------
+
+
+func test_fight_approaches_faces_and_attacks() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_fight"):
+		check(false, "bot must expose act_fight(s, frame)")
+		return
+	# 5 m out: close the distance, face the enemy, sprint, no attack yet.
+	var frame = bot.decide(_snap({"night": true, "enemies": [Vector3(5.0, 0.0, 0.0)]}), 0.2)
+	check(frame.move.x > 0.9, "walks toward the enemy")
+	check_almost(frame.face_yaw, PI / 2.0, 0.001, "faces the enemy")
+	check_eq(frame.sprint, true, "sprints to close the gap")
+	check_eq(frame.attack, false, "no attack from 5 m")
+	# 2.4 m: inside the 2.6 m cone, still outside the 2.2 m standoff.
+	frame = bot.decide(_snap({"night": true, "enemies": [Vector3(2.4, 0.0, 0.0)]}), 0.2)
+	check(frame.move.x > 0.9, "still approaches at 2.4 m")
+	check_eq(frame.attack, true, "attacks inside the 2.6 m cone")
+	# 2.0 m: close enough, stand at the standoff and keep striking.
+	frame = bot.decide(_snap({"night": true, "enemies": [Vector3(2.0, 0.0, 0.0)]}), 0.2)
+	check_eq(frame.move, Vector2.ZERO, "stops at the 2.2 m standoff")
+	check_eq(frame.attack, true, "keeps attacking")
+	check_almost(frame.face_yaw, PI / 2.0, 0.001, "still faces the enemy")
+	# With several enemies the nearest one is faced and chased.
+	frame = bot.decide(_snap({"night": true,
+			"enemies": [Vector3(-6.0, 0.0, 0.0), Vector3(0.0, 0.0, 5.0)]}), 0.2)
+	check(frame.move.y > 0.9, "heads for the nearest enemy")
+	check_almost(frame.face_yaw, 0.0, 0.001, "faces the nearest enemy")
+
+
+func test_flee_runs_away_and_stays_by_campfire() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_flee"):
+		check(false, "bot must expose act_flee(s, frame)")
+		return
+	var s := _snap({"hp": 10.0, "night": true, "enemies": [Vector3(5.0, 0.0, 0.0)]})
+	check_eq(bot.priority_choice(s), bot.Action.FLEE, "critical hp without food flees")
+	var frame = bot.decide(s, 0.2)
+	check_almost(frame.move.x, -1.0, 0.001, "runs straight away from the enemy")
+	check_almost(frame.move.length(), 1.0, 0.001, "flees at full direction length")
+	# The campfire heals: stay next to it instead of running.
+	s = _snap({"hp": 10.0, "night": true, "near_campfire": true,
+			"enemies": [Vector3(5.0, 0.0, 0.0)]})
+	check_eq(bot.priority_choice(s), bot.Action.FLEE, "critical hp still picks FLEE")
+	frame = bot.decide(s, 0.2)
+	check_eq(frame.move, Vector2.ZERO, "stays put next to the campfire")
+
+
+func test_eat_prefers_stew_and_counts_potion() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_eat"):
+		check(false, "bot must expose act_eat(s, frame)")
+		return
+	# Critical HP with both foods: the stew heals more than the berries.
+	var inv := Inventory.new()
+	inv.add(Inventory.ItemId.STEW, 1)
+	inv.add(Inventory.ItemId.BERRY, 1)
+	var s := _snap({"hp": 20.0, "inventory": inv})
+	check_eq(bot.priority_choice(s), bot.Action.EAT, "critical hp eats")
+	var frame = bot.decide(s, 0.2)
+	check_eq(frame.eat, Inventory.ItemId.STEW, "stew before berries")
+	check_eq(frame.quick_eat, false, "a targeted eat, not the quick one")
+	# A potion counts as food and goes through the quick-eat order.
+	s = _snap({"hp": 20.0, "inventory": _with_item(Inventory.ItemId.POTION)})
+	check_eq(bot.priority_choice(s), bot.Action.EAT, "a potion counts as food")
+	frame = bot.decide(s, 0.2)
+	check_eq(frame.eat, -1, "no targeted eat for a potion")
+	check_eq(frame.quick_eat, true, "the potion is eaten via quick eat")
+	# Low hunger with only a potion still asks for the quick eat.
+	s = _snap({"hunger": 30.0, "inventory": _with_item(Inventory.ItemId.POTION)})
+	check_eq(bot.priority_choice(s), bot.Action.EAT, "hungry and holding a potion")
+	check_eq(bot.decide(s, 0.2).quick_eat, true, "quick eats at low hunger")
+
+
+func test_sleep_only_at_night_hurt_near_bed() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_sleep"):
+		check(false, "bot must expose act_sleep(s, frame)")
+		return
+	var bed := [{"kind": Inventory.ItemId.BEDROLL, "pos": Vector3(2.0, 0.0, 0.0), "yaw": 0.0}]
+	var s := _snap({"night": true, "hp": 32.0, "buildings": bed})
+	check_eq(bot.priority_choice(s), bot.Action.SLEEP, "night + hurt + bedroll -> SLEEP")
+	check_eq(bot.decide(s, 0.2).sleep, true, "asks to sleep next to the bedroll")
+	check_eq(bot.decide(s, 1.0 / 60.0).sleep, false, "the sleep edge is not repeated")
+	# Placed but far: walk to the bedroll, never sleep from 10 m.
+	bed = [{"kind": Inventory.ItemId.BEDROLL, "pos": Vector3(10.0, 0.0, 0.0), "yaw": 0.0}]
+	s = _snap({"night": true, "hp": 32.0, "buildings": bed})
+	var frame = bot.decide(s, 0.2)
+	check_eq(frame.sleep, false, "no sleep from 10 m")
+	check(frame.move.x > 0.9, "walks to the bedroll")
+	# Neither daytime nor a healthy bot sleeps.
+	check_eq(bot.decide(_snap({"night": false, "hp": 32.0, "buildings": bed}), 0.2).sleep,
+			false, "no sleep during the day")
+	check_eq(bot.decide(_snap({"night": true, "hp": 80.0, "buildings": bed}), 0.2).sleep,
+			false, "no sleep at healthy hp")
+	# A snapshot that flags the bed directly is honoured too.
+	bot._fresh_decision = true
+	frame = bot.IntentFrame.new()
+	bot.act_sleep(_snap({"night": true, "hp": 32.0, "near_bed": true}), frame)
+	check_eq(frame.sleep, true, "a near_bed flag counts as being next to the bedroll")
+
+
+# ---------------------------------------------------------------------------
 # Task 24: gather/explore + anti-stuck
 # ---------------------------------------------------------------------------
 

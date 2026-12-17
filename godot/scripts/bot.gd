@@ -7,9 +7,9 @@ extends RefCounted
 ##
 ## There is no Rust original (the desktop game had no bot); the priority list
 ## comes from the spec's "Bot (priority picker)" section. This is the core:
-## the priority picker, the frame plumbing, movement steering, gather/explore
-## and the anti-stuck sidestep. Combat/survival/sleep (Task 25) and
-## crafting/placement (Task 26) build on it.
+## the priority picker, the frame plumbing, movement steering, gather/explore,
+## the anti-stuck sidestep and the combat/survival/sleep actions.
+## Crafting/placement (Task 26) builds on it.
 
 ## One frame of bot intent. `move` is world-space on the XZ plane (x is world
 ## X, y is world Z, length <= 1) and held; `face_yaw` overrides the player's
@@ -47,8 +47,14 @@ const LOW_HUNGER := 35.0
 const GATHER_RANGE := 40.0
 ## Within this flat distance Game lets the bot gather, so it holds interact.
 const INTERACT_RANGE := 2.6
+## Rule 4: the bot closes in until this far from the enemy, then holds.
+const FIGHT_STANDOFF := 2.2
+## Rule 4: the melee cone range Game attacks with, so the bot swings here.
+const ATTACK_REACH := 2.6
 ## Rule 8: sleep below this fraction of max HP at night.
 const SLEEP_HP_FRAC := 0.35
+## Game's bedroll reach: sleeping needs the bed within this flat distance.
+const BED_RANGE := 2.5
 ## An explore waypoint is replaced once the bot is this close to it.
 const WAYPOINT_REACHED := 1.5
 ## Anti-stuck: after this long without a position change while moving, sidestep.
@@ -166,20 +172,82 @@ func _fill_frame(s: Dictionary, frame: IntentFrame, dt: float) -> void:
 			frame.respawn = true
 		Action.EAT:
 			if _fresh_decision:
-				_fill_eat(s, frame)
+				act_eat(s, frame)
 		Action.FIGHT:
-			var enemy_pos: Variant = _nearest_enemy_pos(s)
-			if enemy_pos != null:
-				steer_toward(enemy_pos, s, frame)
+			act_fight(s, frame)
 		Action.FLEE:
-			var enemy_pos: Variant = _nearest_enemy_pos(s)
-			if enemy_pos != null:
-				_steer_away(enemy_pos, s, frame)
+			act_flee(s, frame)
+		Action.SLEEP:
+			act_sleep(s, frame)
 		Action.GATHER:
 			act_gather(s, frame)
 		Action.EXPLORE:
 			act_explore(s, frame)
 	_apply_anti_stuck(s, frame, dt)
+
+
+## FIGHT: chase the nearest enemy with sprint on, face it, and swing once
+## inside the melee cone (2.6 m). Closer than the 2.2 m standoff the bot stops
+## walking but keeps attacking; Game's own attack cooldown paces the swings.
+func act_fight(s: Dictionary, frame: IntentFrame) -> void:
+	var enemy_pos: Variant = _nearest_enemy_pos(s)
+	if enemy_pos == null:
+		return
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	var to_enemy := Vector2(enemy_pos.x - pos.x, enemy_pos.z - pos.z)
+	frame.face_yaw = atan2(to_enemy.x, to_enemy.y)
+	frame.sprint = true
+	if to_enemy.length() > FIGHT_STANDOFF:
+		steer_toward(enemy_pos, s, frame)
+	if to_enemy.length() <= ATTACK_REACH:
+		frame.attack = true
+
+
+## FLEE: run away from the nearest enemy. Beside a campfire the bot stays put
+## instead, because the fire heals faster than the enemy hurts.
+func act_flee(s: Dictionary, frame: IntentFrame) -> void:
+	if bool(s.get("near_campfire", false)):
+		return
+	var enemy_pos: Variant = _nearest_enemy_pos(s)
+	if enemy_pos != null:
+		_steer_away(enemy_pos, s, frame)
+
+
+## EAT: at critical HP eat the best healing food (stew before berries), else
+## fall back to the human quick-eat order (berry, stew, potion). Below critical
+## HP this is the low-hunger quick eat.
+func act_eat(s: Dictionary, frame: IntentFrame) -> void:
+	var inv: Inventory = s.get("inventory", null)
+	var hp := float(s.get("hp", 100.0))
+	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
+	if hp < max_hp * CRITICAL_HP_FRAC:
+		if _count(inv, Inventory.ItemId.STEW) > 0:
+			frame.eat = Inventory.ItemId.STEW
+		elif _count(inv, Inventory.ItemId.BERRY) > 0:
+			frame.eat = Inventory.ItemId.BERRY
+		else:
+			frame.quick_eat = true
+	else:
+		frame.quick_eat = true
+
+
+## SLEEP: with a bedroll placed, walk to it while it is out of reach and ask
+## to sleep once it is within Game's 2.5 m bed reach. Re-checks the rule so a
+## held SLEEP action stops when the night ends or HP recovers. The sleep edge
+## is only emitted on a fresh decision: Game heals on every sleep it runs, so
+## repeating it on the held frames would heal every frame.
+func act_sleep(s: Dictionary, frame: IntentFrame) -> void:
+	var hp := float(s.get("hp", 100.0))
+	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
+	if not bool(s.get("night", false)) or hp >= max_hp * SLEEP_HP_FRAC:
+		return
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	var bed: Variant = _nearest_bed_pos(s)
+	if bool(s.get("near_bed", false)) or (bed != null and _flat_distance(pos, bed) < BED_RANGE):
+		if _fresh_decision:
+			frame.sleep = true
+	elif bed != null:
+		steer_toward(bed, s, frame)
 
 
 ## GATHER: walk to the nearest resource and hold interact once inside the
@@ -260,21 +328,6 @@ func _apply_anti_stuck(s: Dictionary, frame: IntentFrame, dt: float) -> void:
 		frame.move = frame.move.rotated(deg_to_rad(SIDESTEP_ANGLE) * sidestep_sign)
 
 
-## EAT: at critical HP eat the best healing food (stew before berries),
-## otherwise fall back to the human quick-eat order.
-func _fill_eat(s: Dictionary, frame: IntentFrame) -> void:
-	var inv: Inventory = s.get("inventory", null)
-	var hp := float(s.get("hp", 100.0))
-	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
-	if hp < max_hp * CRITICAL_HP_FRAC:
-		if _count(inv, Inventory.ItemId.STEW) > 0:
-			frame.eat = Inventory.ItemId.STEW
-		elif _count(inv, Inventory.ItemId.BERRY) > 0:
-			frame.eat = Inventory.ItemId.BERRY
-	else:
-		frame.quick_eat = true
-
-
 ## Points `frame.move` straight away from `target`.
 func _steer_away(target: Vector3, s: Dictionary, frame: IntentFrame) -> void:
 	var pos: Vector3 = s.get("pos", Vector3.ZERO)
@@ -286,9 +339,12 @@ func _steer_away(target: Vector3, s: Dictionary, frame: IntentFrame) -> void:
 # ---------------------------------------------------------------------------
 
 
-## Whether the inventory holds food the bot can eat (stew or berries).
+## Whether the inventory holds food the bot can eat: the two foods and the
+## potion (the human quick-eat order is berry, stew, potion).
 func _has_food(inv: Inventory) -> bool:
-	return _count(inv, Inventory.ItemId.STEW) > 0 or _count(inv, Inventory.ItemId.BERRY) > 0
+	return _count(inv, Inventory.ItemId.STEW) > 0 \
+		or _count(inv, Inventory.ItemId.BERRY) > 0 \
+		or _count(inv, Inventory.ItemId.POTION) > 0
 
 
 ## Count of `item`, tolerating a synthetic snapshot without an inventory.
@@ -324,10 +380,22 @@ func _nearest_enemy_pos(s: Dictionary) -> Variant:
 
 ## Whether a bedroll is already placed in the world.
 func _has_bedroll(s: Dictionary) -> bool:
+	return _nearest_bed_pos(s) != null
+
+
+## Position of the nearest placed bedroll, or null when none is placed.
+func _nearest_bed_pos(s: Dictionary) -> Variant:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	var best: Variant = null
+	var best_dist := INF
 	for building in s.get("buildings", []):
-		if int(building.get("kind", -1)) == Inventory.ItemId.BEDROLL:
-			return true
-	return false
+		if int(building.get("kind", -1)) != Inventory.ItemId.BEDROLL:
+			continue
+		var d := _flat_distance(pos, building["pos"])
+		if d < best_dist:
+			best_dist = d
+			best = building["pos"]
+	return best
 
 
 ## The next upgrade in UPGRADE_ORDER that is not owned yet and can be
