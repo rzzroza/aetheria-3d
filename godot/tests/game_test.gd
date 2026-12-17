@@ -37,8 +37,8 @@ func _cleanup() -> void:
 		dir.remove(TEST_PATH.get_file())
 
 
-func _empty() -> Game.IntentFrame:
-	return Game.IntentFrame.new()
+func _empty() -> Bot.IntentFrame:
+	return Bot.IntentFrame.new()
 
 
 func _write_json(data: Dictionary) -> void:

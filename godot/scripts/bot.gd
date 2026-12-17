@@ -1,0 +1,289 @@
+class_name Bot
+extends RefCounted
+## Priority-based autopilot: reads the read-only snapshot from Game (it never
+## touches Game itself), picks one Action every 0.2 s and fills an IntentFrame
+## that main.gd feeds back into Game.update - the same intent path the human
+## input and the UI use.
+##
+## There is no Rust original (the desktop game had no bot); the priority list
+## comes from the spec's "Bot (priority picker)" section. This is the core:
+## the priority picker and the frame plumbing. Movement toward each action's
+## target is here; gather/explore + anti-stuck (Task 24), combat/survival/sleep
+## (Task 25) and crafting/placement (Task 26) build on it.
+
+## One frame of bot intent. `move` is world-space on the XZ plane (x is world
+## X, y is world Z, length <= 1) and held; `face_yaw` overrides the player's
+## facing while it is not null. The edge fields (attack, quick_eat, respawn,
+## sleep, craft, place, eat) are consumed and reset by Game after every update.
+class IntentFrame:
+	var move := Vector2.ZERO
+	var face_yaw: Variant = null
+	var sprint := false
+	var jump := false
+	var interact := false
+	var attack := false
+	var quick_eat := false
+	var respawn := false
+	var sleep := false
+	var craft := -1
+	var place := -1
+	var eat := -1
+
+
+## The action the bot is executing, in priority order.
+enum Action { IDLE, GATHER, FIGHT, EXPLORE, CRAFT, PLACE, EAT, FLEE, SLEEP, RESPAWN }
+
+## Seconds between two priority re-evaluations (spec: 0.2 s).
+const DECISION_INTERVAL := 0.2
+## Rule 2: below this fraction of max HP the bot eats, or flees without food.
+const CRITICAL_HP_FRAC := 0.3
+## Rule 4: an enemy further than this is ignored at night; below FLEE_HP_FRAC
+## with no food the bot runs instead of fighting.
+const FIGHT_RANGE := 12.0
+const FLEE_HP_FRAC := 0.25
+## Rule 3: quick-eat below this hunger (percent).
+const LOW_HUNGER := 35.0
+## Rule 7: only walk to a resource when it is at most this far.
+const GATHER_RANGE := 40.0
+## Rule 8: sleep below this fraction of max HP at night.
+const SLEEP_HP_FRAC := 0.35
+## Rule 5: the upgrade order (tools first, then stations, consumables,
+## builds and finally the comfort items).
+const UPGRADE_ORDER: Array[int] = [
+	Inventory.ItemId.AXE, Inventory.ItemId.PICKAXE, Inventory.ItemId.SWORD,
+	Inventory.ItemId.CAMPFIRE, Inventory.ItemId.WORKBENCH, Inventory.ItemId.SPEAR,
+	Inventory.ItemId.LANTERN, Inventory.ItemId.STEW, Inventory.ItemId.POTION,
+	Inventory.ItemId.BEDROLL, Inventory.ItemId.WALL, Inventory.ItemId.FLOOR,
+]
+
+## Current action and the state the anti-stuck logic (Task 24) keeps.
+var action := Action.IDLE
+var decision_timer := 0.0
+var stuck_timer := 0.0
+var last_pos := Vector3.ZERO
+var waypoint := Vector3.ZERO
+
+## Whether the current action was picked on this call: edge intents (eat,
+## craft, ...) must be emitted once per decision, not on every held frame.
+var _fresh_decision := false
+
+
+## Builds this frame's intent: re-runs priority_choice when the decision
+## interval elapsed (or on the first call) and fills the frame for the
+## current action.
+func decide(snapshot: Dictionary, dt: float) -> IntentFrame:
+	decision_timer -= dt
+	_fresh_decision = false
+	if decision_timer <= 0.0:
+		decision_timer = DECISION_INTERVAL
+		action = priority_choice(snapshot)
+		_fresh_decision = true
+	var frame := IntentFrame.new()
+	_fill_frame(snapshot, frame)
+	return frame
+
+
+## The highest-priority Action for `s` (a Game.snapshot() dictionary, or a
+## synthetic one in tests), following the spec's rules 1-9. Pure: it reads
+## only `s` and returns an Action.
+func priority_choice(s: Dictionary) -> int:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	var hp := float(s.get("hp", 100.0))
+	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
+	var inv: Inventory = s.get("inventory", null)
+	var night := bool(s.get("night", false))
+	var enemy_dist := _nearest_enemy_distance(pos, s.get("enemies", []))
+
+	# 1. Tumbang -> bangkit segera.
+	if bool(s.get("dead", false)):
+		return Action.RESPAWN
+	# 2. HP kritis -> makan (sup lalu beri); tanpa makanan lari.
+	if hp < max_hp * CRITICAL_HP_FRAC:
+		return Action.EAT if _has_food(inv) else Action.FLEE
+	# 3. Lapar dan punya makanan -> makan cepat (Q).
+	if float(s.get("hunger", 100.0)) < LOW_HUNGER and _has_food(inv):
+		return Action.EAT
+	# 4. Malam dan musuh dekat -> kejar/serang; nyaris mati tanpa makanan -> kabur.
+	if night and enemy_dist <= FIGHT_RANGE:
+		if hp < max_hp * FLEE_HP_FRAC and not _has_food(inv):
+			return Action.FLEE
+		return Action.FIGHT
+	# 5. Upgrade yang bisa dibuat dan belum dimiliki.
+	if _next_upgrade(s) >= 0:
+		return Action.CRAFT
+	# 6. Bangunan yang dibutuhkan.
+	if _needed_placement(s) >= 0:
+		return Action.PLACE
+	# 7. Resource terdekat dalam 40 m.
+	var nearest: Dictionary = s.get("nearest_resource", {})
+	if not nearest.is_empty() and _flat_distance(pos, nearest["pos"]) <= GATHER_RANGE:
+		return Action.GATHER
+	# 8. Malam, HP rendah dan kasur gulung sudah ditempatkan -> tidur.
+	if night and hp < max_hp * SLEEP_HP_FRAC and _has_bedroll(s):
+		return Action.SLEEP
+	# 9. Jelajah.
+	return Action.EXPLORE
+
+
+# ---------------------------------------------------------------------------
+# Frame filling
+# ---------------------------------------------------------------------------
+
+
+## Writes the frame for `action`: movement toward the action's target and the
+## edge intents that are already decided at this level.
+func _fill_frame(s: Dictionary, frame: IntentFrame) -> void:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	match action:
+		Action.RESPAWN:
+			frame.respawn = true
+		Action.EAT:
+			if _fresh_decision:
+				_fill_eat(s, frame)
+		Action.FIGHT:
+			var enemy_pos: Variant = _nearest_enemy_pos(s)
+			if enemy_pos != null:
+				_steer_toward(enemy_pos, pos, frame)
+		Action.FLEE:
+			var enemy_pos: Variant = _nearest_enemy_pos(s)
+			if enemy_pos != null:
+				_steer_away(enemy_pos, pos, frame)
+		Action.GATHER:
+			var nearest: Dictionary = s.get("nearest_resource", {})
+			if not nearest.is_empty():
+				_steer_toward(nearest["pos"], pos, frame)
+		Action.EXPLORE:
+			_steer_toward(waypoint, pos, frame)
+
+
+## EAT: at critical HP eat the best healing food (stew before berries),
+## otherwise fall back to the human quick-eat order.
+func _fill_eat(s: Dictionary, frame: IntentFrame) -> void:
+	var inv: Inventory = s.get("inventory", null)
+	var hp := float(s.get("hp", 100.0))
+	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
+	if hp < max_hp * CRITICAL_HP_FRAC:
+		if _count(inv, Inventory.ItemId.STEW) > 0:
+			frame.eat = Inventory.ItemId.STEW
+		elif _count(inv, Inventory.ItemId.BERRY) > 0:
+			frame.eat = Inventory.ItemId.BERRY
+	else:
+		frame.quick_eat = true
+
+
+## Points `frame.move` at `target` (world XZ, normalized); zero when the
+## target is already reached.
+func _steer_toward(target: Vector3, pos: Vector3, frame: IntentFrame) -> void:
+	var flat := Vector2(target.x - pos.x, target.z - pos.z)
+	if flat.length_squared() > 1e-4:
+		frame.move = flat.normalized()
+
+
+## Points `frame.move` straight away from `target`.
+func _steer_away(target: Vector3, pos: Vector3, frame: IntentFrame) -> void:
+	_steer_toward(pos + (pos - target), pos, frame)
+
+
+# ---------------------------------------------------------------------------
+# Priority helpers
+# ---------------------------------------------------------------------------
+
+
+## Whether the inventory holds food the bot can eat (stew or berries).
+func _has_food(inv: Inventory) -> bool:
+	return _count(inv, Inventory.ItemId.STEW) > 0 or _count(inv, Inventory.ItemId.BERRY) > 0
+
+
+## Count of `item`, tolerating a synthetic snapshot without an inventory.
+func _count(inv: Inventory, item: int) -> int:
+	return inv.count(item) if inv != null else 0
+
+
+## Flat (XZ) distance between two world points.
+func _flat_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(b.x - a.x, b.z - a.z).length()
+
+
+## Distance to the closest enemy, or INF when there is none.
+func _nearest_enemy_distance(pos: Vector3, enemies: Array) -> float:
+	var best := INF
+	for enemy_pos in enemies:
+		best = minf(best, _flat_distance(pos, enemy_pos))
+	return best
+
+
+## Position of the closest enemy, or null when there is none.
+func _nearest_enemy_pos(s: Dictionary) -> Variant:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	var best: Variant = null
+	var best_dist := INF
+	for enemy_pos in s.get("enemies", []):
+		var d := _flat_distance(pos, enemy_pos)
+		if d < best_dist:
+			best_dist = d
+			best = enemy_pos
+	return best
+
+
+## Whether a bedroll is already placed in the world.
+func _has_bedroll(s: Dictionary) -> bool:
+	for building in s.get("buildings", []):
+		if int(building.get("kind", -1)) == Inventory.ItemId.BEDROLL:
+			return true
+	return false
+
+
+## The next upgrade in UPGRADE_ORDER that is not owned yet and can be
+## crafted right now (stations included), or -1.
+func _next_upgrade(s: Dictionary) -> int:
+	var inv: Inventory = s.get("inventory", null)
+	if inv == null:
+		return -1
+	for item in UPGRADE_ORDER:
+		if inv.count(item) > 0:
+			continue
+		var recipe := Inventory.recipe_for(item)
+		if recipe == null:
+			continue
+		if Inventory.can_craft(recipe, inv,
+				bool(s.get("near_workbench", false)), bool(s.get("near_campfire", false))):
+			return item
+	return -1
+
+
+## The building the bot should place now (rule 6), or -1: a campfire when it
+## is dark and none is near, a workbench when a station recipe waits for it,
+## a bedroll when the bot wants to sleep.
+func _needed_placement(s: Dictionary) -> int:
+	var inv: Inventory = s.get("inventory", null)
+	if inv == null:
+		return -1
+	var hp := float(s.get("hp", 100.0))
+	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
+	var night := bool(s.get("night", false))
+	if night and not bool(s.get("near_campfire", false)) \
+			and inv.count(Inventory.ItemId.CAMPFIRE) > 0:
+		return Inventory.ItemId.CAMPFIRE
+	if not bool(s.get("near_workbench", false)) \
+			and inv.count(Inventory.ItemId.WORKBENCH) > 0 and _workbench_recipe_waiting(inv):
+		return Inventory.ItemId.WORKBENCH
+	if night and hp < max_hp * SLEEP_HP_FRAC and not _has_bedroll(s) \
+			and inv.count(Inventory.ItemId.BEDROLL) > 0:
+		return Inventory.ItemId.BEDROLL
+	return -1
+
+
+## Whether a workbench recipe has its materials ready (so placing the
+## workbench unlocks it).
+func _workbench_recipe_waiting(inv: Inventory) -> bool:
+	for recipe in Inventory.RECIPES:
+		if not recipe.needs_workbench:
+			continue
+		var ready := true
+		for entry in recipe.cost:
+			if inv.count(entry[0]) < entry[1]:
+				ready = false
+				break
+		if ready:
+			return true
+	return false

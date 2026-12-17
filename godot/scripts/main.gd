@@ -51,9 +51,8 @@ const META_BUTTON_SIZE := Vector2(72.0, 40.0)
 
 ## The simulation, built under this node in _ready.
 var game: Game
-## Bot that drives the game. Null until Task 23 creates bot.gd; see the
-## wiring point in _process.
-var bot = null
+## Bot that drives the game (decides once per 0.2 s, one frame at a time).
+var bot: Bot
 var ui: GameUI
 var sounds: SoundBank
 
@@ -83,6 +82,7 @@ var _last_banner := 0.0
 func _ready() -> void:
 	sounds = SoundBank.new().build()
 	game = Game.new_game(self, true)
+	bot = Bot.new()
 	ui = GameUI.build(ui_root)
 	# The UI and the meta buttons keep working while the world is paused.
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -100,13 +100,11 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if game == null:
 		return
-	# --- Bot wiring point (Tasks 23-27) --------------------------------
-	# bot.gd does not exist yet, so the world runs on an empty intent.
-	# When it lands, create the Bot here and replace the empty frame with
-	#   intent = bot.decide(game.snapshot(), delta)
-	# Everything else (speed, pause, sfx, UI, camera) stays unchanged.
-	var intent := Game.IntentFrame.new()
-	game.update(consume_dt(delta, speed_multiplier), intent)
+	var frame_dt := consume_dt(delta, speed_multiplier)
+	# The bot decides on the same clamped, speed-scaled step the game
+	# simulates, so its 0.2 s re-evaluation stays in game time at 4x speed.
+	var intent: Bot.IntentFrame = bot.decide(game.snapshot(), frame_dt)
+	game.update(frame_dt, intent)
 	_drain_sfx()
 	_refresh_ui()
 	_update_camera(delta)

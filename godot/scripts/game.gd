@@ -8,8 +8,7 @@ extends RefCounted
 ##
 ## The IntentFrame is the single path for bot and human actions into the
 ## simulation: every intent calls the same internal function the UI calls
-## (craft_item, place_item, eat_item, _sleep, ...). It lives here for now;
-## Task 23 moves it to bot.gd.
+## (craft_item, place_item, eat_item, _sleep, ...). It is defined in bot.gd.
 
 ## Edge-triggered intent fields and the value they are reset to after every
 ## update. Held fields (move, face_yaw, sprint, jump, interact) keep their
@@ -23,24 +22,6 @@ const INTENT_KEYS := {
 	"place": -1,
 	"eat": -1,
 }
-
-
-## One frame of bot (or mapped human) intent. `move` is world-space on the
-## XZ plane (x is world X, y is world Z, length <= 1). `face_yaw` overrides
-## the player's facing when it is not null.
-class IntentFrame:
-	var move := Vector2.ZERO
-	var face_yaw: Variant = null
-	var sprint := false
-	var jump := false
-	var interact := false
-	var attack := false
-	var quick_eat := false
-	var respawn := false
-	var sleep := false
-	var craft := -1
-	var place := -1
-	var eat := -1
 
 
 ## The node that holds every visual node of the simulation.
@@ -109,7 +90,7 @@ static func new_game(parent: Node3D, load_save: bool = true) -> Game:
 ## Advances the simulation one frame, in the same order as the Rust update:
 ## hit-stop, clock, eat, movement, resources/gather, buildings, placement,
 ## crafting, enemies, attack, death/respawn, timers, autosave.
-func update(dt: float, intent: IntentFrame) -> void:
+func update(dt: float, intent: Bot.IntentFrame) -> void:
 	var real_dt := clampf(dt, 0.0, 0.1)
 	# Hit-stop freezes the world briefly; shake and timers keep real time.
 	var frozen := hit_stop.tick(real_dt)
