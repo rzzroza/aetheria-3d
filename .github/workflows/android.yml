@@ -1,0 +1,49 @@
+name: build-android
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    name: Test and export Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35"
+
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          include-templates: true
+
+      - name: Import project
+        working-directory: godot
+        run: godot --headless --editor --quit || true
+
+      - name: Run headless tests
+        timeout-minutes: 10
+        run: godot --headless --path godot -s res://tests/run_tests.gd
+
+      - name: Export Android APK
+        working-directory: godot
+        run: |
+          mkdir -p ../build
+          godot --headless --export-debug "Android" ../build/aetheria3d.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: build/aetheria3d.apk
+          if-no-files-found: error
