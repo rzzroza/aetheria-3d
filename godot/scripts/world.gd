@@ -66,3 +66,89 @@ static func terrain_normal(x: float, z: float) -> Vector3:
 ## Lattice index like Rust's saturating `f32 as i32` cast.
 static func _lattice_index(v: float) -> int:
 	return int(clampf(v, -2147483648.0, 2147483647.0))
+
+
+## 64x64 RGBA8 grass texture for the terrain, with the same color math as
+## the Rust original: a grass base with soft noise, darker patches and
+## sparse bright flecks.
+static func make_terrain_texture() -> ImageTexture:
+	const SIZE := 64
+	var image := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	for y in SIZE:
+		for x in SIZE:
+			var n := value_noise(x * 0.35, y * 0.35)
+			var patch := value_noise(x * 0.08 + 7.0, y * 0.08 + 3.0)
+			var r := 0.36 + n * 0.12
+			var g := 0.55 + n * 0.14
+			var b := 0.26 + n * 0.08
+			if patch > 0.62:
+				r *= 0.82
+				g *= 0.88
+				b *= 0.8
+			if hash2(x, y) > 0.985:
+				r = 0.82
+				g = 0.78
+				b = 0.42
+			# Color8 truncates like Rust's `(c * 255.0) as u8`.
+			image.set_pixel(x, y, Color8(
+				int(clampf(r, 0.0, 1.0) * 255.0),
+				int(clampf(g, 0.0, 1.0) * 255.0),
+				int(clampf(b, 0.0, 1.0) * 255.0)
+			))
+	return ImageTexture.create_from_image(image)
+
+
+## Builds the terrain mesh under `parent` and returns its node: a
+## 128x128 segment grid over the world, UVs repeating the texture every
+## 6 meters, height-field normals and the generated grass material.
+static func build_terrain(parent: Node3D) -> MeshInstance3D:
+	const SEGMENTS := 128
+	var step := (WORLD_HALF * 2.0) / SEGMENTS
+	var row := SEGMENTS + 1
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	vertices.resize(row * row)
+	normals.resize(row * row)
+	uvs.resize(row * row)
+	for j in row:
+		for i in row:
+			var x := -WORLD_HALF + i * step
+			var z := -WORLD_HALF + j * step
+			var v := j * row + i
+			vertices[v] = Vector3(x, terrain_height(x, z), z)
+			normals[v] = terrain_normal(x, z)
+			uvs[v] = Vector2(x / 6.0, z / 6.0)
+	var indices := PackedInt32Array()
+	indices.resize(SEGMENTS * SEGMENTS * 6)
+	var k := 0
+	for j in SEGMENTS:
+		for i in SEGMENTS:
+			var v00 := j * row + i
+			var v10 := v00 + 1
+			var v01 := v00 + row
+			var v11 := v01 + 1
+			# Counter-clockwise seen from above -> +Y facing triangles.
+			indices[k] = v00
+			indices[k + 1] = v01
+			indices[k + 2] = v10
+			indices[k + 3] = v10
+			indices[k + 4] = v01
+			indices[k + 5] = v11
+			k += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = make_terrain_texture()
+	mesh.surface_set_material(0, material)
+	var instance := MeshInstance3D.new()
+	instance.name = "Terrain"
+	instance.mesh = mesh
+	parent.add_child(instance)
+	return instance
