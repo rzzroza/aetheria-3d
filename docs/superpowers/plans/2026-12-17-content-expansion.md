@@ -221,3 +221,14 @@ Steps:
 4. Menu: live toggle + relay URL field; saved in live.cfg. Web export preset for OBS browser-source overlay (transparent background option).
 5. Tests: command parsing + cooldowns, gift tiers, caps, widget text, menu persistence.
 6. Full harness, commit.
+
+---
+
+## Task 52: Complete README (owner directive)
+
+**Owner directive:** "panduan lengkap semuanya di readme" - final docs pass, runs LAST (after 36-51).
+
+**Files:** Modify `README.md`, `godot/docs/EXPORT.md`
+Steps:
+1. Rewrite README.md (Indonesian) as the single complete guide: what the game is, fitur, kontrol, cara jalan (desktop + Android), cara build/export (APK via CI, iOS via CI, web), cara menjalankan test, struktur repo, aset & lisensi (CC0 credits), vault aset, setup TikTok live di HP (Termux relay) + OBS, update APK manual (tidak ada auto-update), troubleshooting umum, batasan yang diketahui (fps harus diukur di device, dll).
+2. Cross-link godot/docs/EXPORT.md, PROFILING.md, STORY.md; keep every command copy-pasteable and verified against the final repo state.
