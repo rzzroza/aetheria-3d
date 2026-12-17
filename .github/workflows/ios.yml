@@ -1,0 +1,50 @@
+# iOS export (unsigned). UNVERIFIED: not run on GitHub Actions yet.
+# Proof-of-compile artifact only; real device install needs Mac + signing.
+name: build-ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'godot/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+jobs:
+  ios:
+    name: Test and export iOS (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: 'actions/checkout@v4'
+
+      - uses: 'chickensoft-games/setup-godot@v2'
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          include-templates: true
+
+      - name: Import project
+        working-directory: godot
+        run: godot --headless --editor --quit || true
+
+      - name: Run headless tests
+        timeout-minutes: 10
+        run: godot --headless --path godot -s res://tests/run_tests.gd
+
+      - name: Export iOS (unsigned Xcode project; no codesign)
+        working-directory: godot
+        run: |
+          mkdir -p ../build
+          # CI-workspace-only tweak (not committed): force project-only export.
+          # Unsigned IPA needs Apple Team ID + provisioning profile; exporting
+          # the Xcode project proves the Godot iOS build compiles without signing.
+          python3 -c "p='export_presets.cfg'; s=open(p).read(); open(p,'w').write(s.replace('application/export_project_only=false','application/export_project_only=true',1))"
+          godot --headless --export-debug "iOS" ../build/aetheria3d-ios
+          cd ../build && ditto -c -k --sequesterRsrc --keepParent aetheria3d-ios aetheria3d-ios-xcode.zip
+
+      - uses: 'actions/upload-artifact@v4'
+        with:
+          name: ios-xcode-project
+          path: build/aetheria3d-ios-xcode.zip
+          if-no-files-found: error

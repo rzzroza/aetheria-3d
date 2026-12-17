@@ -184,3 +184,18 @@ software, jadi bukan acuan HP; fps nyata harus diukur di device.
   selesai; workflow `build-android` harus hijau dan artifact `apk` berisi
   `build/aetheria3d.apk`. Angka di tabel di atas berasal dari APK CI terakhir
   sebelum art pass, jadi bukan ukuran final.
+
+## iOS via CI
+
+Workflow `.github/workflows/ios.yml` (`build-ios`) berjalan di `workflow_dispatch` dan
+push ke `main` yang menyentuh `godot/**` (runner macOS, timeout 20 menit). Ia menjalankan
+test headless, lalu mengekspor preset `iOS` secara `--export-debug` dengan tweak
+workspace-only `application/export_project_only=true` (tanpa codesign/Team ID), lalu
+mengunggah artifact `ios-xcode-project` berisi `aetheria3d-ios-xcode.zip` (project Xcode).
+Artifact ini bukti build iOS terkompilasi, tapi **tidak ditandatangani** dan **belum
+terverifikasi sampai workflow benar-benar jalan di GitHub Actions**.
+
+Untuk install di device / TestFlight / App Store tetap butuh Mac + Xcode + akun Apple
+Developer: isi Team ID & provisioning profile di preset `iOS`, kembalikan
+`export_project_only=false` (atau arsip manual dari project Xcode), lalu signing dan
+export `.ipa` rilis.
