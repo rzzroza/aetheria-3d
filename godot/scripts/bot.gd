@@ -142,8 +142,8 @@ func priority_choice(s: Dictionary) -> int:
 		if hp < max_hp * FLEE_HP_FRAC and not _has_food(inv):
 			return Action.FLEE
 		return Action.FIGHT
-	# 5. Upgrade yang bisa dibuat dan belum dimiliki.
-	if _next_upgrade(s) >= 0:
+	# 5. Upgrade yang bisa dibuat dan belum dimiliki, atau target quest aktif.
+	if _quest_craft_target(s) >= 0 or _next_upgrade(s) >= 0:
 		return Action.CRAFT
 	# 6. Bangunan yang dibutuhkan.
 	if _needed_placement(s) >= 0:
@@ -256,12 +256,14 @@ func act_sleep(s: Dictionary, frame: IntentFrame) -> void:
 		steer_toward(bed, s, frame)
 
 
-## CRAFT: asks Game for the next missing upgrade (the same craft path the
-## craft panel uses). The edge is emitted once per decision: Game crafts one
-## item per intent, so repeating it on the held frames would drain the
-## materials into a stack of items.
+## CRAFT: asks Game for the active quest's craft target first, then the next
+## missing upgrade (the same craft path the craft panel uses). The edge is
+## emitted once per decision: Game crafts one item per intent, so repeating it
+## on the held frames would drain the materials into a stack of items.
 func act_craft(s: Dictionary, frame: IntentFrame) -> void:
-	var item := _next_upgrade(s)
+	var item := _quest_craft_target(s)
+	if item < 0:
+		item = _next_upgrade(s)
 	if item >= 0:
 		frame.craft = item
 
@@ -439,6 +441,28 @@ func _next_upgrade(s: Dictionary) -> int:
 				bool(s.get("near_workbench", false)), bool(s.get("near_campfire", false))):
 			return item
 	return -1
+
+
+## The item the active quest wants crafted, or -1. The bot crafts it even
+## when it already owns one, because the quest log only counts crafts made
+## while the quest is active - an axe crafted during the first quest would
+## otherwise leave the chain stuck forever. -1 unless the recipe's materials
+## and stations are ready, so a waiting quest never starves gathering.
+func _quest_craft_target(s: Dictionary) -> int:
+	var quest: Dictionary = s.get("quest", {})
+	if int(quest.get("goal_type", -1)) != Progression.QuestLog.QuestGoalType.CRAFT:
+		return -1
+	var item := int(quest.get("item", -1))
+	var inv: Inventory = s.get("inventory", null)
+	if item < 0 or inv == null:
+		return -1
+	var recipe := Inventory.recipe_for(item)
+	if recipe == null:
+		return -1
+	if not Inventory.can_craft(recipe, inv,
+			bool(s.get("near_workbench", false)), bool(s.get("near_campfire", false))):
+		return -1
+	return item
 
 
 ## The building the bot should place now (rule 6), or -1: a campfire when it

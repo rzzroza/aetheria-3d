@@ -675,3 +675,38 @@ func test_bedroll_placement_when_sleepy() -> void:
 	check_eq(bot.decide(_snap({"night": true, "hp": 32.0, "buildings": bed,
 			"inventory": _with_item(Inventory.ItemId.BEDROLL)}), 0.2).place, -1,
 			"no second bedroll")
+
+
+# ---------------------------------------------------------------------------
+# Task 27: quest pursuit
+# ---------------------------------------------------------------------------
+
+
+## A snapshot with `inventory` and an active craft quest for `item`.
+func _quest_snap(item: int, inventory: Inventory) -> Dictionary:
+	return _snap({
+		"inventory": inventory,
+		"quest": {"index": 1, "goal_type": Progression.QuestLog.QuestGoalType.CRAFT,
+				"item": item, "needed": 1, "progress": 0},
+	})
+
+
+func test_craft_quest_is_pursued_even_when_owned() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	# The axe is owned and the quest still asks for it: craft another one.
+	var s := _quest_snap(Inventory.ItemId.AXE, _with_item(Inventory.ItemId.AXE, 1))
+	s["inventory"].add(Inventory.ItemId.WOOD, 3)
+	check_eq(bot.priority_choice(s), bot.Action.CRAFT, "the active craft quest -> CRAFT")
+	check_eq(bot.decide(s, 0.2).craft, Inventory.ItemId.AXE, "crafts the quest item again")
+	# Without the materials the quest does not starve normal behavior.
+	s = _quest_snap(Inventory.ItemId.AXE, _with_item(Inventory.ItemId.AXE, 1))
+	check_eq(bot.priority_choice(s), bot.Action.EXPLORE, "no materials -> normal behavior")
+	# A non-craft quest is ignored by the rule.
+	s = _snap({"quest": {"index": 0, "goal_type": Progression.QuestLog.QuestGoalType.GATHER,
+			"item": Inventory.ItemId.WOOD, "needed": 8, "progress": 0}})
+	check_eq(bot.priority_choice(s), bot.Action.EXPLORE, "a gather quest adds no craft")
+	# Snapshots without quest info (older callers) still work.
+	check_eq(bot.priority_choice(_snap()), bot.Action.EXPLORE, "no quest key -> no crash")

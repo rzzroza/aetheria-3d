@@ -216,6 +216,22 @@ func snapshot() -> Dictionary:
 		"nearest_resource": nearest_info,
 		"buildings": building_list,
 		"dead": dead,
+		"quest": _quest_snapshot(),
+	}
+
+
+## The active quest as a bot-readable dictionary (empty once the chain is
+## done): its index, goal type, target item, needed amount and progress.
+func _quest_snapshot() -> Dictionary:
+	var quest := quests.current()
+	if quest.is_empty():
+		return {}
+	return {
+		"index": quests.index,
+		"goal_type": quest["goal_type"],
+		"item": quest["item"],
+		"needed": quest["needed"],
+		"progress": quest["progress"],
 	}
 
 

@@ -364,12 +364,19 @@ func test_snapshot_exposes_the_bot_view() -> void:
 	var game := _make()
 	var s := game.snapshot()
 	for key in ["pos", "hp", "max_hp", "hunger", "stamina", "inventory", "enemies", "night",
-			"day", "near_campfire", "near_workbench", "nearest_resource", "buildings", "dead"]:
+			"day", "near_campfire", "near_workbench", "nearest_resource", "buildings", "dead",
+			"quest"]:
 		check(s.has(key), "snapshot has %s" % key)
 	check_eq(s["pos"], game.player.pos, "position")
 	check(s["inventory"] is Inventory, "inventory object")
 	check_eq(s["night"], false, "daytime")
 	check_eq(s["day"], 1, "day 1")
+	var quest: Dictionary = s["quest"]
+	check_eq(quest["index"], 0, "first quest active")
+	check_eq(quest["goal_type"], Progression.QuestLog.QuestGoalType.GATHER, "gather goal")
+	check_eq(quest["item"], Inventory.ItemId.WOOD, "gather wood")
+	check_eq(quest["needed"], 8, "needs 8 wood")
+	check_eq(quest["progress"], 0, "no progress yet")
 	var nearest: Dictionary = s["nearest_resource"]
 	check(nearest.has("index") and nearest.has("pos") and nearest.has("kind"),
 		"nearest resource shape")
