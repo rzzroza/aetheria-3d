@@ -210,45 +210,79 @@ static func player(parent: Node3D) -> Dictionary:
 
 ## The jointed primitive avatar: limbs hang off pivots at their joints so
 ## rotating a pivot swings the limb; torso and head carry their own parts.
+## Cheap boxes/spheres only, but with hands, shoes, a neck and eyes so the
+## third-person silhouette reads as a character.
 static func _player_avatar(parent: Node3D) -> Dictionary:
 	var skin := Color8(240, 196, 158)
 	var shirt := Color8(72, 112, 205)
+	var shirt_dark := Color8(52, 84, 160)
 	var pants := Color8(64, 52, 40)
+	var shoes := Color8(38, 32, 28)
 	var hair := Color8(74, 48, 32)
+	var eye := Color8(30, 26, 30)
 
-	var leg_l := _limb(parent, "LegL", Vector3(0.15, 0.64, 0.0), Vector3(0.22, 0.64, 0.24), pants)
-	var leg_r := _limb(parent, "LegR", Vector3(-0.15, 0.64, 0.0), Vector3(0.22, 0.64, 0.24), pants)
-	var arm_l := _limb(parent, "ArmL", Vector3(0.39, 1.34, 0.0), Vector3(0.16, 0.62, 0.16), skin)
-	var arm_r := _limb(parent, "ArmR", Vector3(-0.39, 1.34, 0.0), Vector3(0.16, 0.62, 0.16), skin)
+	var leg_l := _limb(parent, "LegL", Vector3(0.15, 0.66, 0.0), Vector3(0.22, 0.58, 0.24), pants, 0.95)
+	var leg_r := _limb(parent, "LegR", Vector3(-0.15, 0.66, 0.0), Vector3(0.22, 0.58, 0.24), pants, 0.95)
+	for leg in [leg_l, leg_r]:
+		_named_part(leg, "Shoe", box_mesh(Vector3(0.24, 0.12, 0.32)), shoes,
+			Vector3(0.0, -0.6, 0.04), Vector3.ONE, 0.8)
+
+	var arm_l := _limb(parent, "ArmL", Vector3(0.39, 1.34, 0.0), Vector3(0.16, 0.56, 0.16), skin, 0.7)
+	var arm_r := _limb(parent, "ArmR", Vector3(-0.39, 1.34, 0.0), Vector3(0.16, 0.56, 0.16), skin, 0.7)
+	for arm in [arm_l, arm_r]:
+		# Short sleeve at the shoulder and a hand at the wrist.
+		_named_part(arm, "Sleeve", box_mesh(Vector3(0.2, 0.22, 0.2)), shirt,
+			Vector3(0.0, -0.1, 0.0), Vector3.ONE, 0.85)
+		_named_part(arm, "Hand", sphere_mesh(8, 6, 0.09), skin,
+			Vector3(0.0, -0.58, 0.0), Vector3.ONE, 0.7)
 
 	var torso := Node3D.new()
 	torso.name = "Torso"
 	torso.position = Vector3(0.0, 1.03, 0.0)
 	parent.add_child(torso)
-	add_part(torso, box_mesh(Vector3(0.56, 0.74, 0.34)), shirt, Vector3.ZERO)
-	# Belt.
-	add_part(torso, box_mesh(Vector3(0.58, 0.1, 0.36)), Color8(120, 84, 50), Vector3(0.0, -0.36, 0.0))
+	add_part(torso, box_mesh(Vector3(0.56, 0.74, 0.34)), shirt, Vector3.ZERO, Vector3.ONE, null, 0.85)
+	# Belt and collar.
+	add_part(torso, box_mesh(Vector3(0.58, 0.1, 0.36)), Color8(120, 84, 50),
+		Vector3(0.0, -0.36, 0.0), Vector3.ONE, null, 0.9)
+	add_part(torso, box_mesh(Vector3(0.44, 0.08, 0.3)), shirt_dark,
+		Vector3(0.0, 0.36, 0.0), Vector3.ONE, null, 0.85)
 
 	var head := Node3D.new()
 	head.name = "Head"
 	head.position = Vector3(0.0, 1.63, 0.0)
 	parent.add_child(head)
-	add_part(head, sphere_mesh(12, 12, 0.23), skin, Vector3.ZERO)
-	var hair_part := add_part(head, sphere_mesh(12, 12, 0.235), hair, Vector3(0.0, 0.1, -0.04))
+	add_part(head, sphere_mesh(12, 12, 0.23), skin, Vector3.ZERO, Vector3.ONE, null, 0.65)
+	var hair_part := add_part(head, sphere_mesh(12, 12, 0.235), hair,
+		Vector3(0.0, 0.1, -0.04), Vector3.ONE, null, 0.6)
 	hair_part.scale = Vector3(1.0, 0.7, 1.0)
+	_named_part(head, "EyeL", sphere_mesh(6, 4, 0.032), eye,
+		Vector3(0.08, 0.03, 0.21), Vector3.ONE, 0.35)
+	_named_part(head, "EyeR", sphere_mesh(6, 4, 0.032), eye,
+		Vector3(-0.08, 0.03, 0.21), Vector3.ONE, 0.35)
+	_named_part(head, "Neck", cylinder_mesh(8, 0.07, 0.14), skin,
+		Vector3(0.0, -0.25, 0.0), Vector3.ONE, 0.65)
 
 	return {"leg_l": leg_l, "leg_r": leg_r, "arm_l": arm_l, "arm_r": arm_r}
 
 
 ## One limb: a pivot at its joint with the box hanging below it.
 static func _limb(parent: Node3D, joint_name: String, pivot: Vector3,
-		limb_size: Vector3, color: Color) -> Node3D:
+		limb_size: Vector3, color: Color, roughness := 1.0) -> Node3D:
 	var joint := Node3D.new()
 	joint.name = joint_name
 	joint.position = pivot
 	parent.add_child(joint)
-	add_part(joint, box_mesh(limb_size), color, Vector3(0.0, -limb_size.y / 2.0, 0.0))
+	add_part(joint, box_mesh(limb_size), color,
+		Vector3(0.0, -limb_size.y / 2.0, 0.0), Vector3.ONE, null, roughness)
 	return joint
+
+
+## add_part() with an explicit node name (hands, shoes, eyes, neck).
+static func _named_part(parent: Node3D, part_name: String, mesh: PrimitiveMesh,
+		color: Color, offset: Vector3, part_scale: Vector3, roughness: float) -> MeshInstance3D:
+	var part := add_part(parent, mesh, color, offset, part_scale, null, roughness)
+	part.name = part_name
+	return part
 
 
 ## Empty joint pivots for a GLB avatar: the animation math keeps working.

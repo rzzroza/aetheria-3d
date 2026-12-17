@@ -39,12 +39,13 @@ const SFX := {
 	&"craft": SoundBank.Sfx.CRAFT,
 }
 
-## Meta bar geometry (top-right, below the Craft button).
+## Meta bar geometry (top-right, below the Craft button): one row of
+## touch-sized buttons with breathing room from the Craft button above.
 const META_BAR_MARGIN := 16.0
-const META_BAR_TOP := 64.0
+const META_BAR_TOP := 72.0
 const META_BAR_WIDTH := 250.0
-const META_BAR_HEIGHT := 40.0
-const META_BUTTON_SIZE := Vector2(72.0, 40.0)
+const META_BAR_HEIGHT := 48.0
+const META_BUTTON_SIZE := Vector2(72.0, 48.0)
 
 @onready var camera: Camera3D = $Camera3D
 @onready var ui_root: Control = $UILayer/UIRoot
@@ -173,7 +174,7 @@ func _build_meta_bar() -> void:
 	meta_bar.offset_right = -META_BAR_MARGIN
 	meta_bar.offset_left = -META_BAR_MARGIN - META_BAR_WIDTH
 	meta_bar.alignment = BoxContainer.ALIGNMENT_END
-	meta_bar.add_theme_constant_override("separation", 6)
+	meta_bar.add_theme_constant_override("separation", 8)
 	ui.add_child(meta_bar)
 	pause_button = _meta_button("Jeda", KEY_ESCAPE)
 	speed_button = _meta_button("1×", KEY_F)

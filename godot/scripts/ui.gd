@@ -24,8 +24,13 @@ const GATHER_HEIGHT := 8.0
 ## on top of them.
 const MARGIN_LEFT := 16.0
 const MARGIN_TOP := 16.0
-## Height of the top-right Craft button.
-const CRAFT_BUTTON_HEIGHT := 40.0
+## Height of the top-right Craft button (a full touch target).
+const CRAFT_BUTTON_HEIGHT := 48.0
+## Smallest touch target on a phone; every interactive control meets it.
+const MIN_TOUCH := 44.0
+
+## Design height of the project viewport (720): the safe-area layout budget.
+const DESIGN_HEIGHT := 720.0
 
 ## Seconds the level-up banner stays on screen.
 const BANNER_SECONDS := 2.0
@@ -39,6 +44,8 @@ const COLOR_GATHER := Color8(160, 230, 120)
 const COLOR_TEXT := Color8(235, 235, 240)
 const COLOR_BANNER := Color8(255, 230, 120)
 const COLOR_VIGNETTE := Color(1.0, 0.16, 0.16, 0.35)
+## Semi-transparent backdrop behind the top-left HUD block.
+const COLOR_HUD_BG := Color(0.02, 0.02, 0.05, 0.42)
 
 ## Craft panel colors, matching ui.rs: dark overlay, light-green rows when
 ## the recipe is craftable and grey rows when it is not.
@@ -46,18 +53,23 @@ const COLOR_PANEL_BG := Color8(14, 14, 22)
 const COLOR_CRAFT_OK := Color8(205, 240, 185)
 const COLOR_CRAFT_OFF := Color8(125, 125, 140)
 
-## Craft panel geometry (ui.rs: 356 wide, 30 per row + header).
-const CRAFT_PANEL_POS := Vector2(16.0, 150.0)
+## Craft panel geometry (ui.rs: 356 wide, 30 per row + header). The header and
+## rows are touch-sized and the panel is capped so it ends above the hotbar;
+## the rows live in a ScrollContainer because 13 recipes do not fit.
+const CRAFT_PANEL_POS := Vector2(16.0, 196.0)
 const CRAFT_PANEL_WIDTH := 356.0
-const CRAFT_HEADER_HEIGHT := 30.0
-const CRAFT_ROW_HEIGHT := 30.0
-const CRAFT_ROW_WIDTH := 344.0
-const CRAFT_FONT_SIZE := 16
+const CRAFT_HEADER_HEIGHT := 48.0
+const CRAFT_ROW_HEIGHT := 52.0
+## Row width leaves room for the vertical scrollbar on the right.
+const CRAFT_ROW_WIDTH := 336.0
+const CRAFT_ROW_BUTTON_HEIGHT := 48.0
+const CRAFT_FONT_SIZE := 18
+const CRAFT_PANEL_MAX_HEIGHT := 440.0
 
 ## Hotbar geometry (ui.rs SLOT_SIZE/SLOT_GAP/HOTBAR_SLOTS).
 const SLOT_SIZE := 44.0
 const SLOT_GAP := 4.0
-const SLOT_FONT_SIZE := 13
+const SLOT_FONT_SIZE := 14
 const COUNT_FONT_SIZE := 12
 ## Distance from the bottom edge to the top of the bar (ui.rs screen.y - 72).
 const HOTBAR_BOTTOM_MARGIN := 72.0
@@ -113,6 +125,14 @@ class Hud extends Control:
 		panel.size = Vector2(460.0, 170.0)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(panel)
+
+		# Semi-transparent plate so the bars and text read over any terrain.
+		var backdrop := ColorRect.new()
+		backdrop.name = "Backdrop"
+		backdrop.color = GameUI.COLOR_HUD_BG
+		backdrop.size = panel.size
+		backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(backdrop)
 
 		var bar_size := Vector2(GameUI.BAR_WIDTH, GameUI.BAR_HEIGHT)
 		var hp := _make_bar(panel, "HPBar", Vector2(0.0, 0.0), bar_size, GameUI.COLOR_HP)
@@ -276,13 +296,14 @@ class CraftPanel extends Control:
 
 	## CraftRow per Inventory.RECIPES entry, in recipe order.
 	var rows: Array = []
+	## Scrolling view holding the rows; the header stays fixed above it.
+	var scroll: ScrollContainer
 
 	## Builds the panel under `parent`; it starts closed.
 	func build(parent: Control) -> void:
 		name = "CraftPanel"
 		position = GameUI.CRAFT_PANEL_POS
-		size = Vector2(GameUI.CRAFT_PANEL_WIDTH,
-				GameUI.CRAFT_HEADER_HEIGHT + Inventory.RECIPES.size() * GameUI.CRAFT_ROW_HEIGHT + 10.0)
+		size = Vector2(GameUI.CRAFT_PANEL_WIDTH, GameUI.CRAFT_PANEL_MAX_HEIGHT)
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		visible = false
 
@@ -305,13 +326,31 @@ class CraftPanel extends Control:
 
 		var header := Label.new()
 		header.name = "Header"
-		header.text = "Crafting · tekan C untuk tutup"
-		header.position = Vector2(8.0, 4.0)
-		header.size = Vector2(340.0, 24.0)
+		header.text = "Crafting"
+		header.position = Vector2(12.0, 8.0)
+		header.size = Vector2(330.0, 32.0)
+		header.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		header.add_theme_font_size_override("font_size", GameUI.FONT_SIZE)
 		header.add_theme_color_override("font_color", GameUI.COLOR_TEXT)
 		add_child(header)
+
+		# The 13 rows are taller than the panel, so they scroll vertically
+		# instead of spilling past the screen; the header stays fixed.
+		scroll = ScrollContainer.new()
+		scroll.name = "Scroll"
+		scroll.position = Vector2(0.0, GameUI.CRAFT_HEADER_HEIGHT)
+		scroll.size = Vector2(GameUI.CRAFT_PANEL_WIDTH,
+				size.y - GameUI.CRAFT_HEADER_HEIGHT)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		add_child(scroll)
+
+		var content := Control.new()
+		content.name = "Content"
+		content.custom_minimum_size = Vector2(GameUI.CRAFT_PANEL_WIDTH,
+				Inventory.RECIPES.size() * GameUI.CRAFT_ROW_HEIGHT)
+		scroll.add_child(content)
 
 		for i in Inventory.RECIPES.size():
 			var recipe: Inventory.Recipe = Inventory.RECIPES[i]
@@ -320,26 +359,36 @@ class CraftPanel extends Control:
 
 			var button := Button.new()
 			button.name = "Row%d" % i
-			button.position = Vector2(4.0, GameUI.CRAFT_HEADER_HEIGHT + i * GameUI.CRAFT_ROW_HEIGHT)
-			button.size = Vector2(GameUI.CRAFT_ROW_WIDTH, 26.0)
+			button.position = Vector2(4.0, i * GameUI.CRAFT_ROW_HEIGHT)
+			button.size = Vector2(GameUI.CRAFT_ROW_WIDTH, GameUI.CRAFT_ROW_BUTTON_HEIGHT)
+			button.focus_mode = Control.FOCUS_NONE
 			button.mouse_filter = Control.MOUSE_FILTER_STOP
 			button.pressed.connect(func() -> void: craft_requested.emit(row.output))
 
 			var label := Label.new()
 			label.name = "Text"
-			label.position = Vector2(10.0, 3.0)
-			label.size = Vector2(320.0, 20.0)
+			label.position = Vector2(12.0, 12.0)
+			label.size = Vector2(312.0, 24.0)
 			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			label.add_theme_font_size_override("font_size", GameUI.CRAFT_FONT_SIZE)
 			label.add_theme_color_override("font_color", GameUI.COLOR_CRAFT_OFF)
+			label.add_theme_color_override("font_outline_color", Color.BLACK)
+			label.add_theme_constant_override("outline_size", 3)
 			button.add_child(label)
 
-			add_child(button)
+			content.add_child(button)
 			row.button = button
 			row.label = label
 			rows.append(row)
 
 		parent.add_child(self)
+
+	## Shrinks (or grows) the panel to `available` pixels so it always ends
+	## above the hotbar; the scroll view takes the remaining height.
+	func fit_height(available: float) -> void:
+		size.y = clampf(available, GameUI.CRAFT_HEADER_HEIGHT + 2.0 * GameUI.MIN_TOUCH,
+				GameUI.CRAFT_PANEL_MAX_HEIGHT)
+		scroll.size.y = size.y - GameUI.CRAFT_HEADER_HEIGHT
 
 	## Opens the panel when closed and closes it when open.
 	func toggle() -> void:
@@ -395,7 +444,7 @@ class Hotbar extends Control:
 			bg.color = GameUI.COLOR_SLOT_BG
 			bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-			var label := _make_slot_label(bg, "Label", Vector2(4.0, 2.0), Vector2(36.0, 22.0),
+			var label := _make_slot_label(bg, "Label", Vector2(2.0, 2.0), Vector2(40.0, 22.0),
 					GameUI.SLOT_FONT_SIZE, HORIZONTAL_ALIGNMENT_CENTER)
 			var count := _make_slot_label(bg, "Count", Vector2(26.0, 24.0), Vector2(18.0, 16.0),
 					GameUI.COUNT_FONT_SIZE, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -505,3 +554,7 @@ func set_safe_area(insets: Vector4i) -> void:
 	craft_button.offset_right = -16.0 - float(insets.z)
 	hotbar.offset_top = -(HOTBAR_BOTTOM_MARGIN + float(insets.w))
 	hotbar.offset_bottom = -(HOTBAR_BOTTOM_MARGIN + float(insets.w)) + SLOT_SIZE
+	# Keep the open craft panel above the safe-area-shifted hotbar.
+	var available := DESIGN_HEIGHT - (CRAFT_PANEL_POS.y + float(insets.y)) \
+			- (HOTBAR_BOTTOM_MARGIN + float(insets.w)) - 8.0
+	craft_panel.fit_height(available)
