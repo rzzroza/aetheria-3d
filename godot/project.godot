@@ -23,3 +23,4 @@ window/energy_saving/keep_screen_on=true
 [rendering]
 
 renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true
