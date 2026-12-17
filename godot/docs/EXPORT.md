@@ -163,6 +163,7 @@ software, jadi bukan acuan HP; fps nyata harus diukur di device.
 | Import cache `godot/.godot/` (di-ignore) | 11 KB |
 | Aset committed | `icon.svg` 367 B + placeholder README (tidak ada PNG/GLB) |
 | APK CI terakhir (sebelum art pass) | 28,4 MB (28.396.188 byte) |
+| APK CI final (commit `41515be`, semua art pass + hardening) | 28,4 MB (28.417.117 byte) |
 | - isi project di dalam APK (`assets/`) | 95 KB |
 | - library native Godot arm64 (uncompressed) | 77,6 MB (2 file) |
 
