@@ -286,9 +286,19 @@ class CraftPanel extends Control:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		visible = false
 
-		var bg := ColorRect.new()
+		var bg: Control
+		var panel_texture := Textures.ui_panel()
+		if panel_texture != null:
+			var textured := TextureRect.new()
+			textured.texture = panel_texture
+			textured.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			textured.stretch_mode = TextureRect.STRETCH_TILE
+			bg = textured
+		else:
+			var flat := ColorRect.new()
+			flat.color = GameUI.COLOR_PANEL_BG
+			bg = flat
 		bg.name = "Background"
-		bg.color = GameUI.COLOR_PANEL_BG
 		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(bg)

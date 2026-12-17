@@ -165,7 +165,8 @@ static func build_terrain(parent: Node3D) -> MeshInstance3D:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := StandardMaterial3D.new()
-	material.albedo_texture = make_terrain_texture()
+	material.albedo_texture = Textures.terrain_albedo()
+	material.roughness = 1.0
 	mesh.surface_set_material(0, material)
 	var instance := MeshInstance3D.new()
 	instance.name = "Terrain"
@@ -320,23 +321,29 @@ static func collide_player(pos: Vector3, resources: Array) -> Vector3:
 
 
 ## Builds a resource prop from primitives, consuming RNG in the same order
-## as the Rust original: part colors first, then the overall scale.
+## as the Rust original: part colors first, then the overall scale. Parts
+## take the HD material textures (bark, leaves, stone) when they exist and
+## keep their flat colors otherwise.
 static func _make_resource_prop(kind: int, gen: GameRng) -> Node3D:
 	var prop := Node3D.new()
 	prop.name = "Resource"
 	match kind:
 		ResourceKind.TREE:
-			_add_part(prop, _cylinder_mesh(8, 0.22, 2.4), Color8(96, 66, 40), Vector3(0.0, 1.2, 0.0))
-			_add_part(prop, _cone_mesh(10, 1.6, 2.4), _tree_green(gen.range_f32(0.85, 1.15)), Vector3(0.0, 3.0, 0.0))
-			_add_part(prop, _cone_mesh(8, 1.1, 1.8), _tree_green(gen.range_f32(0.95, 1.25)), Vector3(0.0, 4.1, 0.0))
+			_add_part(prop, _cylinder_mesh(8, 0.22, 2.4), Color8(96, 66, 40),
+					Vector3(0.0, 1.2, 0.0), Vector3.ONE, Textures.bark(), 0.95)
+			_add_part(prop, _cone_mesh(10, 1.6, 2.4), _tree_green(gen.range_f32(0.85, 1.15)),
+					Vector3(0.0, 3.0, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
+			_add_part(prop, _cone_mesh(8, 1.1, 1.8), _tree_green(gen.range_f32(0.95, 1.25)),
+					Vector3(0.0, 4.1, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
 			prop.scale = Vector3.ONE * gen.range_f32(0.85, 1.35)
 		ResourceKind.ROCK:
 			var shade := gen.range_f32(0.4, 0.62)
 			_add_part(
 				prop, _sphere_mesh(8, 6, 0.9), _rock_grey(shade),
-				Vector3(0.0, 0.45, 0.0), Vector3(1.0, 0.65, 0.9)
+				Vector3(0.0, 0.45, 0.0), Vector3(1.0, 0.65, 0.9), Textures.rock(), 0.8
 			)
-			_add_part(prop, _sphere_mesh(6, 5, 0.45), _rock_grey(shade * 0.85), Vector3(0.55, 0.25, 0.3))
+			_add_part(prop, _sphere_mesh(6, 5, 0.45), _rock_grey(shade * 0.85),
+					Vector3(0.55, 0.25, 0.3), Vector3.ONE, Textures.rock(), 0.8)
 			prop.scale = Vector3.ONE * gen.range_f32(0.7, 1.6)
 		_:
 			var g := gen.range_f32(0.8, 1.1)
@@ -344,7 +351,7 @@ static func _make_resource_prop(kind: int, gen: GameRng) -> Node3D:
 			var berry := Color8(190, 40, 55)
 			_add_part(
 				prop, _sphere_mesh(8, 6, 0.6), leaf,
-				Vector3(0.0, 0.4, 0.0), Vector3(1.1, 0.75, 1.0)
+				Vector3(0.0, 0.4, 0.0), Vector3(1.1, 0.75, 1.0), Textures.leaves(), 0.9
 			)
 			for i in 3:
 				var a := i * 2.1
@@ -365,16 +372,25 @@ static func _rock_grey(s: float) -> Color:
 
 
 ## Adds one primitive part to a prop: mesh, colored material, offset,
-## optional part scale, and no shadow casting like the Rust build.
+## optional part scale, optional HD texture and roughness, and no shadow
+## casting like the Rust build. With a texture the flat color becomes a light
+## tint so the texture reads; without one the part keeps its solid color.
 static func _add_part(
 	parent: Node3D,
 	mesh: PrimitiveMesh,
 	color: Color,
 	offset: Vector3,
-	part_scale: Vector3 = Vector3.ONE
+	part_scale: Vector3 = Vector3.ONE,
+	texture: Texture2D = null,
+	roughness: float = 1.0
 ) -> MeshInstance3D:
 	var material := StandardMaterial3D.new()
-	material.albedo_color = color
+	if texture != null:
+		material.albedo_texture = texture
+		material.albedo_color = color.lerp(Color.WHITE, 0.75)
+	else:
+		material.albedo_color = color
+	material.roughness = roughness
 	mesh.material = material
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh

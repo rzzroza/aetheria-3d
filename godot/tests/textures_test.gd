@@ -1,0 +1,110 @@
+extends TestCase
+## HD texture set tests (Task 30): every accessor returns a texture, a missing
+## PNG falls back to the procedural painter, the procedural images are HD,
+## varied and tile seamlessly, and the terrain material references its
+## texture.
+
+## Every texture name, matching its PNG stem in res://assets/textures/.
+const NAMES := ["terrain_grass", "bark", "rock", "leaves", "ui_panel"]
+
+## Pixel stride used when measuring variation and seams.
+const STEP := 4
+
+
+## The public accessor for a texture name.
+func _accessor(name: String) -> Texture2D:
+	match name:
+		"terrain_grass":
+			return Textures.terrain_albedo()
+		"bark":
+			return Textures.bark()
+		"rock":
+			return Textures.rock()
+		"leaves":
+			return Textures.leaves()
+		_:
+			return Textures.ui_panel()
+
+
+## Mean absolute RGB difference between two colors.
+func _diff(a: Color, b: Color) -> float:
+	return (absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b)) / 3.0
+
+
+func test_every_accessor_returns_texture() -> void:
+	check(Textures.terrain_albedo() != null, "terrain_albedo() returned null")
+	check(Textures.bark() != null, "bark() returned null")
+	check(Textures.rock() != null, "rock() returned null")
+	check(Textures.leaves() != null, "leaves() returned null")
+	check(Textures.ui_panel() != null, "ui_panel() returned null")
+
+
+func test_fallback_when_png_missing() -> void:
+	# No generated PNGs exist yet: each accessor must serve the procedural
+	# texture instead of null.
+	for name in NAMES:
+		if FileAccess.file_exists(Textures.DIR + name + ".png"):
+			continue
+		var procedural := Textures.procedural_texture(name)
+		check(procedural != null, "no procedural fallback for " + name)
+		check_eq(_accessor(name), procedural, "%s did not fall back to its procedural texture" % name)
+
+
+func test_procedural_textures_are_hd() -> void:
+	for name in NAMES:
+		var texture := Textures.procedural_texture(name)
+		check(texture != null, "procedural_texture(%s) is null" % name)
+		if texture == null:
+			continue
+		var image := texture.get_image()
+		check(image.get_width() >= Textures.SIZE, "%s is %d wide, expected >= %d" % [name, image.get_width(), Textures.SIZE])
+		check(image.get_height() >= Textures.SIZE, "%s is %d tall, expected >= %d" % [name, image.get_height(), Textures.SIZE])
+
+
+func test_procedural_textures_are_varied() -> void:
+	for name in NAMES:
+		var texture := Textures.procedural_texture(name)
+		check(texture != null, "procedural_texture(%s) is null" % name)
+		if texture == null:
+			continue
+		var image := texture.get_image()
+		var colors := {}
+		for y in range(0, image.get_height(), STEP):
+			for x in range(0, image.get_width(), STEP):
+				colors[image.get_pixel(x, y).to_rgba32()] = true
+		check(colors.size() > 16, "%s is nearly flat: %d colors" % [name, colors.size()])
+
+
+func test_procedural_textures_tile_seamlessly() -> void:
+	for name in NAMES:
+		var texture := Textures.procedural_texture(name)
+		check(texture != null, "procedural_texture(%s) is null" % name)
+		if texture == null:
+			continue
+		var image := texture.get_image()
+		var w := image.get_width()
+		var h := image.get_height()
+		var column := 0.0
+		var row := 0.0
+		var samples := 0
+		for y in range(0, h, STEP):
+			column += _diff(image.get_pixel(0, y), image.get_pixel(w - 1, y))
+			samples += 1
+		for x in range(0, w, STEP):
+			row += _diff(image.get_pixel(x, 0), image.get_pixel(x, h - 1))
+		var mean := (column + row) / (2.0 * samples)
+		check(mean < 0.1, "%s has a visible seam: mean edge difference %f" % [name, mean])
+
+
+func test_terrain_material_references_texture() -> void:
+	var parent := Node3D.new()
+	var instance := World.build_terrain(parent)
+	var mesh := instance.mesh as ArrayMesh
+	check(mesh != null, "terrain mesh is not an ArrayMesh")
+	if mesh != null:
+		var material := mesh.surface_get_material(0) as StandardMaterial3D
+		check(material != null, "terrain material is not a StandardMaterial3D")
+		if material != null:
+			check_eq(material.albedo_texture, Textures.terrain_albedo(),
+					"terrain material must reference the HD terrain texture")
+	parent.free()

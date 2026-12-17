@@ -335,6 +335,24 @@ func test_craft_panel_toggles() -> void:
 	_free_ui(parent)
 
 
+func test_craft_panel_background_uses_hd_texture() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var panel = ui.get("craft_panel")
+	check(panel != null, "GameUI must expose the CraftPanel")
+	if panel != null:
+		var bg = panel.get_node("Background")
+		check(bg is TextureRect, "craft panel background must be a TextureRect")
+		if bg is TextureRect:
+			check_eq(bg.texture, Textures.ui_panel(), "craft panel background texture")
+	_free_ui(parent)
+
+
 func test_craft_panel_emits_craft_requested() -> void:
 	var parent := Control.new()
 	parent.size = Vector2(1280, 720)

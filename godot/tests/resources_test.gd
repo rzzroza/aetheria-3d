@@ -168,3 +168,29 @@ func test_prop_visuals_from_primitives() -> void:
 		check_eq(meshes, parts[r.kind], "mesh part count for kind %d" % r.kind)
 	check_eq(seen.size(), 3, "all resource kinds spawned")
 	parent.free()
+
+
+func test_prop_materials_use_hd_textures() -> void:
+	var parent := Node3D.new()
+	var resources := World.spawn_resources(parent, GameRng.new_seeded(7))
+	var expected := {
+		World.ResourceKind.TREE: Textures.bark(),
+		World.ResourceKind.ROCK: Textures.rock(),
+		World.ResourceKind.BUSH: Textures.leaves(),
+	}
+	var seen := {}
+	for r in resources:
+		if seen.has(r.kind):
+			continue
+		seen[r.kind] = true
+		var body := r.node.get_child(0) as MeshInstance3D
+		var mat := body.mesh.surface_get_material(0) as StandardMaterial3D
+		check(expected[r.kind] != null, "HD texture for kind %d missing" % r.kind)
+		check_eq(mat.albedo_texture, expected[r.kind], "body texture for kind %d" % r.kind)
+		check(mat.roughness >= 0.8, "body roughness for kind %d" % r.kind)
+		if r.kind == World.ResourceKind.TREE:
+			var canopy := r.node.get_child(1) as MeshInstance3D
+			var canopy_mat := canopy.mesh.surface_get_material(0) as StandardMaterial3D
+			check_eq(canopy_mat.albedo_texture, Textures.leaves(), "tree canopy texture")
+	check_eq(seen.size(), 3, "all resource kinds spawned")
+	parent.free()

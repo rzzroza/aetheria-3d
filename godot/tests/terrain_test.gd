@@ -186,7 +186,8 @@ func test_material_uses_generated_texture() -> void:
 		return
 	check(mat.albedo_texture != null, "material has no albedo texture")
 	if mat.albedo_texture != null:
-		check_eq(mat.albedo_texture.get_width(), 64, "material texture width")
-		check_eq(mat.albedo_texture.get_height(), 64, "material texture height")
+		check(mat.albedo_texture.get_width() >= Textures.SIZE, "material texture width")
+		check(mat.albedo_texture.get_height() >= Textures.SIZE, "material texture height")
+	check_almost(mat.roughness, 1.0, 1e-6, "terrain must stay fully rough")
 	check_almost(mat.uv1_scale.x, 1.0, 1e-6, "uv1_scale.x must stay 1")
 	check_almost(mat.uv1_scale.y, 1.0, 1e-6, "uv1_scale.y must stay 1")
