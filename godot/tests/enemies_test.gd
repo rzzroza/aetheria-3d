@@ -119,3 +119,253 @@ func test_kills_drop_essence() -> void:
 		"two kills drop two essence")
 	check_eq(EnemyManager.drops_for_kills(5), [[Inventory.ItemId.ESSENCE, 5]],
 		"kills map to essence one to one")
+
+
+# ---------------------------------------------------------------------------
+# Runtime: spawning, chasing, attacking, despawn, cone damage, flash, clamp
+# ---------------------------------------------------------------------------
+
+## Runs one EnemyManager.update step. Until the runtime API exists the call
+## would abort the test silently (the runner would print PASS anyway), so a
+## missing method records a real failure instead.
+func _update(mgr: EnemyManager, dt: float, pos: Vector3, night: bool, day: int,
+		rng: GameRng, on_hit: Callable, parent: Node3D) -> bool:
+	if not mgr.has_method("update"):
+		check(false, "EnemyManager.update(dt, player_pos, night, day, rng, on_hit_player, parent) is missing")
+		return false
+	mgr.update(dt, pos, night, day, rng, on_hit, parent)
+	return true
+
+
+func _cone_hit(mgr: EnemyManager, pos: Vector3, yaw: float, range_m: float, damage: float):
+	if not mgr.has_method("damage_in_cone"):
+		check(false, "EnemyManager.damage_in_cone(player_pos, player_yaw, range_m, damage) is missing")
+		return null
+	return mgr.damage_in_cone(pos, yaw, range_m, damage)
+
+
+func test_runtime_spawns_only_at_night_and_respects_cap() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(7)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 10.0, Vector3.ZERO, false, 1, rng, noop, parent):
+		parent.free()
+		return
+	check_eq(mgr.enemies.size(), 0, "no spawns during the day")
+	check_eq(mgr.spawn_timer, 0.0, "daytime does not tick the spawn timer")
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	check_eq(mgr.enemies.size(), 1, "the first night frame spawns a shade")
+	check_almost(mgr.spawn_timer, 4.5, 1e-4, "the spawn timer resets to 4.5 s")
+	_update(mgr, 4.0, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_eq(mgr.enemies.size(), 1, "no spawn before the timer elapses")
+	_update(mgr, 0.5, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_eq(mgr.enemies.size(), 2, "second spawn after 4.5 s")
+	for i in 20:
+		_update(mgr, 4.5, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_eq(mgr.enemies.size(), 6, "night spawns stop at the day-1 cap (4 + 2*day)")
+	check_eq(parent.get_child_count(), 6, "one visual node per enemy")
+	# The cap grows with the day.
+	var mgr2 := EnemyManager.new()
+	var parent2 := Node3D.new()
+	var rng2 := GameRng.new_seeded(8)
+	for i in 30:
+		_update(mgr2, 4.5, Vector3.ZERO, true, 2, rng2, noop, parent2)
+	check_eq(mgr2.enemies.size(), 8, "day-2 cap is 4 + 2*2")
+	parent.free()
+	parent2.free()
+
+
+func test_enemy_chases_player_and_faces_them() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(11)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	check_eq(mgr.enemies.size(), 1, "one shade spawned")
+	var enemy = mgr.enemies[0]
+	enemy.pos = Vector3(0.0, 0.0, 10.0)
+	_update(mgr, 0.5, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_almost(Vector2(enemy.pos.x, enemy.pos.z).length(), 10.0 - 2.72 * 0.5, 1e-3,
+		"the shade closes in at the day-1 shade speed")
+	check_almost(enemy.node.rotation.y, PI, 1e-4, "the shade faces the player")
+	check_almost(enemy.node.position.y, World.terrain_height(enemy.pos.x, enemy.pos.z) + 0.75, 0.09,
+		"the shade hovers above the terrain with a small bob")
+	# Contact range: it stops instead of walking through the player.
+	enemy.pos = Vector3(0.0, 0.0, 1.2)
+	_update(mgr, 0.5, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_almost(enemy.pos.z, 1.2, 1e-4, "inside 1.4 m the shade holds position")
+	parent.free()
+
+
+func test_enemy_attacks_every_attack_interval() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(13)
+	var hits: Array = []
+	var on_hit := func(dmg: float) -> void: hits.append(dmg)
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, on_hit, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	enemy.pos = Vector3(0.0, 0.0, 1.0)
+	_update(mgr, 0.1, Vector3.ZERO, true, 1, rng, on_hit, parent)
+	check_eq(hits.size(), 1, "contact range lands one hit")
+	check_almost(hits[0], 9.0, 1e-4, "day-1 shade damage is 8 + d")
+	_update(mgr, 0.5, Vector3.ZERO, true, 1, rng, on_hit, parent)
+	check_eq(hits.size(), 1, "the 1.2 s cooldown blocks the next hit")
+	_update(mgr, 0.7, Vector3.ZERO, true, 1, rng, on_hit, parent)
+	check_eq(hits.size(), 2, "another hit once the cooldown expires")
+	parent.free()
+
+
+func test_enemies_despawn_at_dawn_and_when_far() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(17)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	check_eq(mgr.enemies.size(), 1, "spawned at night")
+	_update(mgr, 0.1, Vector3.ZERO, false, 1, rng, noop, parent)
+	check_eq(mgr.enemies.size(), 0, "dawn dissolves the shades")
+	check_eq(parent.get_child_count(), 0, "the visual node is removed")
+	_update(mgr, 4.5, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_eq(mgr.enemies.size(), 1, "spawned again the next night")
+	mgr.enemies[0].pos = Vector3(100.0, 0.0, 100.0)
+	_update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_eq(mgr.enemies.size(), 0, "shades left behind dissolve")
+	parent.free()
+
+
+func test_damage_in_cone_hurts_kills_and_drops() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(19)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	enemy.pos = Vector3(0.0, 0.0, 2.0)
+	var hp_before: float = enemy.hp
+	var deaths = _cone_hit(mgr, Vector3.ZERO, 0.0, 2.6, 5.0)
+	if deaths == null:
+		parent.free()
+		return
+	check_eq(deaths.size(), 0, "a weak hit does not kill")
+	check_almost(enemy.hp, hp_before - 5.0, 1e-4, "the cone hit removes hp")
+	check(enemy.flash > 0.0, "the hit starts the white flash")
+	# Behind the player nothing is hit.
+	enemy.pos = Vector3(0.0, 0.0, -2.0)
+	_cone_hit(mgr, Vector3.ZERO, 0.0, 2.6, 5.0)
+	check_almost(enemy.hp, hp_before - 5.0, 1e-4, "behind the player is out of the cone")
+	# Beyond the weapon range nothing is hit.
+	enemy.pos = Vector3(0.0, 0.0, 4.0)
+	_cone_hit(mgr, Vector3.ZERO, 0.0, 2.6, 5.0)
+	check_almost(enemy.hp, hp_before - 5.0, 1e-4, "beyond 2.6 m is out of range")
+	# Kill it.
+	enemy.pos = Vector3(0.0, 0.0, 2.0)
+	var kills = _cone_hit(mgr, Vector3.ZERO, 0.0, 2.6, 1000.0)
+	check_eq(kills.size(), 1, "one kill")
+	check_eq(mgr.enemies.size(), 0, "the dead shade is removed")
+	check_eq(parent.get_child_count(), 0, "its visual node is removed")
+	var st := EnemyManager.kind_stats(EnemyManager.EnemyKind.SHADE, 1)
+	check_almost(kills[0]["xp"], st["xp"], 1e-4, "the death carries the shade xp")
+	check_eq(kills[0]["color"], st["body"], "the death carries the body color")
+	check_eq(typeof(kills[0]["pos"]), TYPE_VECTOR3, "the death carries its position")
+	parent.free()
+
+
+func test_hit_flash_tints_body_then_fades() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(23)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	enemy.pos = Vector3(0.0, 0.0, 2.0)
+	var base: Color = enemy.body_color
+	var body := enemy.node.get_node("Body") as MeshInstance3D
+	var body_mat := (body.mesh as PrimitiveMesh).material
+	check_eq(body_mat.albedo_color, base, "the body starts at its kind color")
+	var deaths = _cone_hit(mgr, Vector3.ZERO, 0.0, 2.6, 1.0)
+	if deaths == null:
+		parent.free()
+		return
+	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
+	var tinted: Color = body_mat.albedo_color
+	check(tinted.r > base.r and tinted.g > base.g and tinted.b > base.b,
+		"the hit flash tints the body toward white")
+	_update(mgr, 0.2, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_eq(body_mat.albedo_color, base, "the flash fades back to the body color")
+	parent.free()
+
+
+func test_spawns_keep_clear_of_the_player_at_world_edge() -> void:
+	var rng := GameRng.new_seeded(42)
+	var noop := func(_dmg: float) -> void: pass
+	var limit := World.WORLD_HALF - 6.0
+	# The player lives within +/-78 m; at the edge the Rust clamp could pin a
+	# spawn right on top of them. Every spawn must stay at least 8 m away.
+	for player_pos in [Vector3(78.0, 0.0, 0.0), Vector3(78.0, 0.0, 78.0)]:
+		for i in 12:
+			var mgr := EnemyManager.new()
+			var parent := Node3D.new()
+			# dt 0: the spawn timer starts ready so a shade spawns, but it
+			# does not move yet, so the checked position is the spawn point.
+			if not _update(mgr, 0.0, player_pos, true, 1, rng, noop, parent):
+				parent.free()
+				return
+			check_eq(mgr.enemies.size(), 1, "one spawn")
+			var enemy = mgr.enemies[0]
+			var flat := Vector2(enemy.pos.x - player_pos.x, enemy.pos.z - player_pos.z)
+			check(flat.length() >= 8.0,
+				"spawn stays 8 m clear of the player at the edge (got %f)" % flat.length())
+			check(absf(enemy.pos.x) <= limit + 1e-4 and absf(enemy.pos.z) <= limit + 1e-4,
+				"spawn stays inside the world clamp")
+			check_almost(enemy.pos.y, World.terrain_height(enemy.pos.x, enemy.pos.z) + 0.75, 0.09,
+				"spawn hovers above the terrain")
+			parent.free()
+
+
+func test_elites_are_gold_and_tougher_from_day_three() -> void:
+	var noop := func(_dmg: float) -> void: pass
+	var parent := Node3D.new()
+	# No elites before day 3.
+	for attempt in 40:
+		var mgr := EnemyManager.new()
+		if not _update(mgr, 0.1, Vector3.ZERO, true, 2, GameRng.new_seeded(attempt + 1), noop, parent):
+			parent.free()
+			return
+		if not mgr.enemies.is_empty():
+			var enemy = mgr.enemies[0]
+			check_eq(enemy.body_color, EnemyManager.kind_stats(enemy.kind, 2)["body"],
+				"day 2 never spawns elites")
+	# Day 3+ elites are gold, 1.35x bigger, hp x2.2 and xp x3.
+	var found := false
+	for attempt in 60:
+		var mgr := EnemyManager.new()
+		if not _update(mgr, 0.1, Vector3.ZERO, true, 3, GameRng.new_seeded(attempt + 1), noop, parent):
+			parent.free()
+			return
+		if mgr.enemies.is_empty():
+			continue
+		var enemy = mgr.enemies[0]
+		if enemy.body_color != Color8(210, 175, 60):
+			continue
+		found = true
+		var st := EnemyManager.kind_stats(enemy.kind, 3)
+		check_almost(enemy.hp, st["hp"] * 2.2, 1e-4, "elite hp is 2.2x")
+		check_almost(enemy.xp, st["xp"] * 3.0, 1e-4, "elite xp is 3x")
+		check_almost(enemy.node.scale.x, st["scale"] * 1.35, 1e-4, "elite is 1.35x bigger")
+		break
+	check(found, "a gold elite spawns within 60 seeded attempts on day 3")
+	parent.free()
