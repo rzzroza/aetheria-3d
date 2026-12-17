@@ -164,74 +164,14 @@ func update(dt: float, move_world: Vector3, sprint: bool, jump: bool, resources:
 	return speed
 
 
-## Builds the avatar as a jointed hierarchy of primitive parts: the
-## limbs rotate around their pivots for the walk and attack animation.
+## Builds the avatar through the Models factory (GLB when present, jointed
+## primitives otherwise) and keeps the animatable joint references.
 func _build_avatar() -> void:
-	var skin := Color8(240, 196, 158)
-	var shirt := Color8(72, 112, 205)
-	var pants := Color8(64, 52, 40)
-	var hair := Color8(74, 48, 32)
-
-	_leg_l = _limb("LegL", Vector3(0.15, 0.64, 0.0), Vector3(0.22, 0.64, 0.24), pants)
-	_leg_r = _limb("LegR", Vector3(-0.15, 0.64, 0.0), Vector3(0.22, 0.64, 0.24), pants)
-	_arm_l = _limb("ArmL", Vector3(0.39, 1.34, 0.0), Vector3(0.16, 0.62, 0.16), skin)
-	_arm_r = _limb("ArmR", Vector3(-0.39, 1.34, 0.0), Vector3(0.16, 0.62, 0.16), skin)
-
-	var torso := Node3D.new()
-	torso.name = "Torso"
-	torso.position = Vector3(0.0, 1.03, 0.0)
-	add_child(torso)
-	_part(torso, _box_mesh(Vector3(0.56, 0.74, 0.34)), shirt, Vector3.ZERO)
-	# Belt.
-	_part(torso, _box_mesh(Vector3(0.58, 0.1, 0.36)), Color8(120, 84, 50), Vector3(0.0, -0.36, 0.0))
-
-	var head := Node3D.new()
-	head.name = "Head"
-	head.position = Vector3(0.0, 1.63, 0.0)
-	add_child(head)
-	_part(head, _sphere_mesh(0.23), skin, Vector3.ZERO)
-	var hair_part := _part(head, _sphere_mesh(0.235), hair, Vector3(0.0, 0.1, -0.04))
-	hair_part.scale = Vector3(1.0, 0.7, 1.0)
-
-
-## One limb: a pivot at its joint with the box hanging below it, so
-## rotating the pivot swings the limb.
-func _limb(joint_name: String, pivot: Vector3, limb_size: Vector3, color: Color) -> Node3D:
-	var joint := Node3D.new()
-	joint.name = joint_name
-	joint.position = pivot
-	add_child(joint)
-	_part(joint, _box_mesh(limb_size), color, Vector3(0.0, -limb_size.y / 2.0, 0.0))
-	return joint
-
-
-## Adds one colored primitive part under `parent`.
-func _part(parent: Node3D, mesh: PrimitiveMesh, color: Color, offset: Vector3) -> MeshInstance3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	mesh.material = material
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.position = offset
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(instance)
-	return instance
-
-
-static func _box_mesh(size: Vector3) -> BoxMesh:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	return mesh
-
-
-## Low-poly sphere matching the Rust original's 12x12 tesselation.
-static func _sphere_mesh(radius: float) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = 12
-	mesh.rings = 12
-	return mesh
+	var joints := Models.player(self)
+	_leg_l = joints["leg_l"] as Node3D
+	_leg_r = joints["leg_r"] as Node3D
+	_arm_l = joints["arm_l"] as Node3D
+	_arm_r = joints["arm_r"] as Node3D
 
 
 # ---------------------------------------------------------------------------

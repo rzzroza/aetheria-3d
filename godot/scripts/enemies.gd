@@ -260,31 +260,20 @@ static func _spawn_position(player_pos: Vector3, rng: GameRng) -> Vector3:
 	return best
 
 
-## Builds one shade: a squashed body sphere with two eyes, scaled and
-## colored per kind (gold and tougher when elite), registered under `parent`.
+## Builds one shade visual through the Models factory (GLB when present,
+## primitive body plus eyes otherwise), scaled and registered under `parent`.
 func _spawn_enemy(pos: Vector3, kind: int, elite: bool, day: int, rng: GameRng,
 		parent: Node3D) -> Enemy:
 	var st := kind_stats(kind, day)
 	var body_color: Color = ELITE_BODY if elite else st["body"]
 	var eye_color: Color = ELITE_EYE if elite else st["eye"]
 
-	var node := Node3D.new()
+	var body_mat := StandardMaterial3D.new()
+	body_mat.albedo_color = body_color
+	var node := Models.enemy(kind, body_mat, eye_color)
 	node.name = "Shade"
 	node.position = pos
 	node.scale = Vector3.ONE * float(st["scale"]) * (1.35 if elite else 1.0)
-
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = body_color
-	var body := _part_node(_sphere_mesh(12, 6, 0.55, 0.85), body_mat)
-	body.name = "Body"
-	node.add_child(body)
-	for side in [1.0, -1.0]:
-		var eye_mat := StandardMaterial3D.new()
-		eye_mat.albedo_color = eye_color
-		var eye := _part_node(_sphere_mesh(6, 4, 0.09, 1.0), eye_mat)
-		eye.name = "EyeR" if side > 0.0 else "EyeL"
-		eye.position = Vector3(0.17 * side, 0.18, 0.42)
-		node.add_child(eye)
 	parent.add_child(node)
 
 	var enemy := Enemy.new()
@@ -297,25 +286,6 @@ func _spawn_enemy(pos: Vector3, kind: int, elite: bool, day: int, rng: GameRng,
 	enemy.body_mat = body_mat
 	enemy.bob = rng.range_f32(0.0, TAU)
 	return enemy
-
-
-## A shaded primitive part; shades cast no shadows, like the Rust build.
-static func _part_node(mesh: PrimitiveMesh, material: StandardMaterial3D) -> MeshInstance3D:
-	mesh.material = material
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return instance
-
-
-## A sphere mesh, optionally squashed on Y (the Rust sphere_surface).
-static func _sphere_mesh(segments: int, rings: int, radius: float, squash_y: float) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radial_segments = segments
-	mesh.rings = rings
-	mesh.radius = radius
-	mesh.height = radius * 2.0 * squash_y
-	return mesh
 
 
 ## Removes the shade at `index` order-free like Rust's swap_remove and

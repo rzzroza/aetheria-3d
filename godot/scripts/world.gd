@@ -320,120 +320,17 @@ static func collide_player(pos: Vector3, resources: Array) -> Vector3:
 	return pos
 
 
-## Builds a resource prop from primitives, consuming RNG in the same order
-## as the Rust original: part colors first, then the overall scale. Parts
-## take the HD material textures (bark, leaves, stone) when they exist and
-## keep their flat colors otherwise.
+## Builds a resource prop through the Models factory, which loads a GLB when
+## one exists and otherwise builds the same primitive prop as before. The RNG
+## is passed through in the same order as the Rust original.
 static func _make_resource_prop(kind: int, gen: GameRng) -> Node3D:
-	var prop := Node3D.new()
-	prop.name = "Resource"
 	match kind:
 		ResourceKind.TREE:
-			_add_part(prop, _cylinder_mesh(8, 0.22, 2.4), Color8(96, 66, 40),
-					Vector3(0.0, 1.2, 0.0), Vector3.ONE, Textures.bark(), 0.95)
-			_add_part(prop, _cone_mesh(10, 1.6, 2.4), _tree_green(gen.range_f32(0.85, 1.15)),
-					Vector3(0.0, 3.0, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
-			_add_part(prop, _cone_mesh(8, 1.1, 1.8), _tree_green(gen.range_f32(0.95, 1.25)),
-					Vector3(0.0, 4.1, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
-			prop.scale = Vector3.ONE * gen.range_f32(0.85, 1.35)
+			return Models.tree(gen)
 		ResourceKind.ROCK:
-			var shade := gen.range_f32(0.4, 0.62)
-			_add_part(
-				prop, _sphere_mesh(8, 6, 0.9), _rock_grey(shade),
-				Vector3(0.0, 0.45, 0.0), Vector3(1.0, 0.65, 0.9), Textures.rock(), 0.8
-			)
-			_add_part(prop, _sphere_mesh(6, 5, 0.45), _rock_grey(shade * 0.85),
-					Vector3(0.55, 0.25, 0.3), Vector3.ONE, Textures.rock(), 0.8)
-			prop.scale = Vector3.ONE * gen.range_f32(0.7, 1.6)
+			return Models.rock(gen)
 		_:
-			var g := gen.range_f32(0.8, 1.1)
-			var leaf := Color8(50, int(110.0 * g), 45)
-			var berry := Color8(190, 40, 55)
-			_add_part(
-				prop, _sphere_mesh(8, 6, 0.6), leaf,
-				Vector3(0.0, 0.4, 0.0), Vector3(1.1, 0.75, 1.0), Textures.leaves(), 0.9
-			)
-			for i in 3:
-				var a := i * 2.1
-				_add_part(
-					prop, _sphere_mesh(5, 4, 0.09), berry,
-					Vector3(cos(a) * 0.5, 0.45 + 0.2 * sin(a * 1.7), sin(a) * 0.5)
-				)
-			prop.scale = Vector3.ONE * gen.range_f32(0.8, 1.2)
-	return prop
-
-
-static func _tree_green(g: float) -> Color:
-	return Color8(60, int(120.0 * g), 50)
-
-
-static func _rock_grey(s: float) -> Color:
-	return Color8(int(150.0 * s), int(150.0 * s), int(155.0 * s))
-
-
-## Adds one primitive part to a prop: mesh, colored material, offset,
-## optional part scale, optional HD texture and roughness, and no shadow
-## casting like the Rust build. With a texture the flat color becomes a light
-## tint so the texture reads; without one the part keeps its solid color.
-static func _add_part(
-	parent: Node3D,
-	mesh: PrimitiveMesh,
-	color: Color,
-	offset: Vector3,
-	part_scale: Vector3 = Vector3.ONE,
-	texture: Texture2D = null,
-	roughness: float = 1.0
-) -> MeshInstance3D:
-	var material := StandardMaterial3D.new()
-	if texture != null:
-		material.albedo_texture = texture
-		material.albedo_color = color.lerp(Color.WHITE, 0.75)
-	else:
-		material.albedo_color = color
-	material.roughness = roughness
-	mesh.material = material
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.position = offset
-	instance.scale = part_scale
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(instance)
-	return instance
-
-
-static func _cylinder_mesh(segments: int, radius: float, height: float) -> CylinderMesh:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = height
-	mesh.radial_segments = segments
-	mesh.rings = 1
-	return mesh
-
-
-static func _cone_mesh(segments: int, radius: float, height: float) -> CylinderMesh:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.0
-	mesh.bottom_radius = radius
-	mesh.height = height
-	mesh.radial_segments = segments
-	mesh.rings = 1
-	return mesh
-
-
-static func _sphere_mesh(segments: int, rings: int, radius: float) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radial_segments = segments
-	mesh.rings = rings
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	return mesh
-
-
-static func _box_mesh(size: Vector3) -> BoxMesh:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	return mesh
+			return Models.bush(gen)
 
 
 # ---------------------------------------------------------------------------
@@ -468,61 +365,32 @@ static func placement_position(player_pos: Vector3, player_yaw: float) -> Vector
 
 
 ## Spawns a placed structure under `parent` and returns its node, or null
-## when `kind` is not placeable. A campfire also adds its point light.
+## when `kind` is not placeable. The visual comes from the Models factory
+## (GLB when present, primitive fallback otherwise); a campfire also adds
+## its point light.
 static func spawn_building(kind: int, pos: Vector3, yaw: float, parent: Node3D) -> Node3D:
 	if not Inventory.is_placeable(kind):
 		return null
-	var root := Node3D.new()
-	root.name = "Building"
-	root.position = pos
-	root.rotation.y = yaw
+	var root: Node3D = null
 	match kind:
 		Inventory.ItemId.CAMPFIRE:
-			_build_campfire(root)
+			root = Models.campfire()
 		Inventory.ItemId.WORKBENCH:
-			_build_workbench(root)
+			root = Models.workbench()
 		Inventory.ItemId.WALL:
-			_add_part(root, _box_mesh(Vector3(2.0, 2.0, 0.26)), Color8(140, 104, 66), Vector3(0.0, 1.0, 0.0))
+			root = Models.wall()
 		Inventory.ItemId.FLOOR:
-			_add_part(root, _box_mesh(Vector3(2.0, 0.14, 2.0)), Color8(150, 112, 72), Vector3(0.0, 0.07, 0.0))
+			root = Models.floor()
 		Inventory.ItemId.BEDROLL:
-			_add_part(root, _box_mesh(Vector3(0.9, 0.12, 1.9)), Color8(170, 60, 60), Vector3(0.0, 0.06, 0.0))
-			_add_part(
-				root, _sphere_mesh(12, 12, 0.3), Color8(235, 230, 220),
-				Vector3(0.0, 0.14, -0.75), Vector3(1.0, 0.4, 1.0)
-			)
+			root = Models.bedroll()
+	if root == null:
+		return null
+	root.position = pos
+	root.rotation.y = yaw
 	parent.add_child(root)
 	if kind == Inventory.ItemId.CAMPFIRE:
 		_add_campfire_light(pos, parent)
 	return root
-
-
-## Six stones around three logs under a two-cone flame, like the Rust build.
-static func _build_campfire(root: Node3D) -> void:
-	var stone := Color8(120, 118, 115)
-	for i in 6:
-		var a := i * TAU / 6.0
-		_add_part(
-			root, _sphere_mesh(6, 5, 0.16), stone,
-			Vector3(cos(a) * 0.55, 0.1, sin(a) * 0.55), Vector3(1.0, 0.7, 1.0)
-		)
-	var log_color := Color8(110, 74, 42)
-	for i in 3:
-		var a := i * TAU / 3.0
-		var log := _add_part(root, _cylinder_mesh(6, 0.08, 0.8), log_color, Vector3(0.0, 0.12, 0.0))
-		log.basis = Basis(Vector3(cos(a), 0.0, sin(a)).normalized(), 0.5)
-	_add_part(root, _cone_mesh(7, 0.28, 0.55), Color8(255, 140, 40), Vector3(0.0, 0.32, 0.0))
-	_add_part(root, _cone_mesh(6, 0.15, 0.4), Color8(255, 220, 90), Vector3(0.0, 0.42, 0.0))
-
-
-## A wooden top on four legs.
-static func _build_workbench(root: Node3D) -> void:
-	_add_part(root, _box_mesh(Vector3(1.4, 0.12, 0.8)), Color8(130, 90, 55), Vector3(0.0, 0.9, 0.0))
-	for corner in [
-		Vector3(0.6, 0.45, 0.3), Vector3(-0.6, 0.45, 0.3),
-		Vector3(0.6, 0.45, -0.3), Vector3(-0.6, 0.45, -0.3),
-	]:
-		_add_part(root, _box_mesh(Vector3(0.12, 0.9, 0.12)), Color8(100, 68, 40), corner)
 
 
 ## Warm point light of a campfire, 1 m above the flames.
