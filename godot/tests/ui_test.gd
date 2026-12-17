@@ -1,6 +1,7 @@
 extends TestCase
-## HUD UI tests (Task 20): builds the HUD tree, bar widths follow the
-## survival fractions, texts update, gather bar, vignette and banner.
+## UI tests: HUD (Task 20), craft panel and hotbar (Task 21). Builds the
+## widget trees, checks bar widths, texts, the craft rows with their
+## availability colors, the panel toggle and the hotbar slots.
 ##
 ## ui.gd is loaded dynamically so a missing class fails these assertions
 ## instead of breaking the whole runner. Every built tree is freed at the
@@ -188,8 +189,13 @@ func test_labels_have_no_emoji() -> void:
 	ui.update_hud(_half_stats(), _half_level(), "Langkah Pertama: 3/8",
 			"Hari 2 - Malam", "E ambil kayu", 0.5)
 	ui.show_banner("LEVEL UP")
-	var labels: Array = ui.hud.find_children("*", "Label", true, false)
-	check(labels.size() >= 5, "HUD labels are discoverable (got %d)" % labels.size())
+	var inv := _inv([[Inventory.ItemId.AXE, 1], [Inventory.ItemId.CAMPFIRE, 3]])
+	if ui.get("craft_panel") != null:
+		ui.craft_panel.refresh(inv, true, true)
+	if ui.get("hotbar") != null:
+		ui.hotbar.refresh(Inventory.hotbar_items(inv), 0, inv)
+	var labels: Array = ui.find_children("*", "Label", true, false)
+	check(labels.size() >= 5, "UI labels are discoverable (got %d)" % labels.size())
 	for node in labels:
 		var text: String = node.text
 		for i in text.length():
@@ -197,5 +203,245 @@ func test_labels_have_no_emoji() -> void:
 			var emoji := (code >= 0x1F000 and code <= 0x1FAFF) \
 					or (code >= 0x2600 and code <= 0x27BF) \
 					or (code >= 0xFE00 and code <= 0xFE0F)
-			check(not emoji, "no emoji in HUD text %s (U+%X)" % [text, code])
+			check(not emoji, "no emoji in UI text %s (U+%X)" % [text, code])
+	_free_ui(parent)
+
+
+# ---------------------------------------------------------------------------
+# Craft panel + hotbar (Task 21)
+# ---------------------------------------------------------------------------
+
+
+## Builds an inventory from [[id, n], ...] pairs.
+func _inv(entries: Array) -> Inventory:
+	var inv := Inventory.new()
+	for entry in entries:
+		inv.add(entry[0], entry[1])
+	return inv
+
+
+## The craft row that produces `item_id`, or null.
+func _row_for(panel, item_id: int):
+	for row in panel.rows:
+		if row.output == item_id:
+			return row
+	return null
+
+
+## Font color of a craft row's label (the availability color).
+func _row_color(panel, item_id: int) -> Color:
+	return _row_for(panel, item_id).label.get_theme_color("font_color")
+
+
+func test_craft_panel_lists_every_recipe() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var panel = ui.get("craft_panel")
+	check(panel != null, "GameUI must expose the CraftPanel")
+	if panel == null:
+		_free_ui(parent)
+		return
+	check(not panel.is_open(), "craft panel starts closed")
+	check(not panel.visible, "closed craft panel is hidden")
+	check_eq(panel.rows.size(), Inventory.RECIPES.size(), "one row per recipe")
+	check_eq(panel.rows.size(), 13, "13 recipes")
+	for i in Inventory.RECIPES.size():
+		var recipe: Inventory.Recipe = Inventory.RECIPES[i]
+		var row = panel.rows[i]
+		check(row.button is Button, "row %d has a Button" % i)
+		check(row.label is Label, "row %d has a Label" % i)
+		check_eq(row.output, recipe.output, "row %d crafts recipe %d" % [i, i])
+	_free_ui(parent)
+
+
+func test_craft_panel_labels_and_colors() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var panel = ui.get("craft_panel")
+	check(panel != null, "GameUI must expose the CraftPanel")
+	if panel == null:
+		_free_ui(parent)
+		return
+	var green := Color8(205, 240, 185)
+	var grey := Color8(125, 125, 140)
+
+	# 3 wood is enough for the axe and the floor, nothing else.
+	panel.refresh(_inv([[Inventory.ItemId.WOOD, 3]]), false, false)
+	var axe = _row_for(panel, Inventory.ItemId.AXE)
+	check_eq(axe.label.text, "Kapak · 3 Kayu", "axe row reads 'name · cost'")
+	check_eq(_row_color(panel, Inventory.ItemId.AXE), green, "craftable row is light green")
+	check_eq(_row_color(panel, Inventory.ItemId.FLOOR), green, "affordable floor is green")
+	check_eq(_row_color(panel, Inventory.ItemId.WALL), grey, "wall needs 4 wood, so it is grey")
+	var pickaxe = _row_for(panel, Inventory.ItemId.PICKAXE)
+	check_eq(pickaxe.label.text, "Beliung · 3 Kayu + 2 Batu",
+			"row label lists every ingredient")
+	check_eq(_row_color(panel, Inventory.ItemId.PICKAXE), grey, "missing materials row is grey")
+
+	# Plenty of materials, but no station nearby: station recipes stay grey.
+	var rich := _inv([[Inventory.ItemId.WOOD, 10], [Inventory.ItemId.STONE, 10],
+			[Inventory.ItemId.FIBER, 10], [Inventory.ItemId.ESSENCE, 3],
+			[Inventory.ItemId.BERRY, 3]])
+	panel.refresh(rich, false, false)
+	check_eq(_row_color(panel, Inventory.ItemId.SPEAR), grey, "spear needs a workbench nearby")
+	check_eq(_row_color(panel, Inventory.ItemId.LANTERN), grey, "lantern needs a workbench nearby")
+	check_eq(_row_color(panel, Inventory.ItemId.STEW), grey, "stew needs a campfire nearby")
+	check_eq(_row_color(panel, Inventory.ItemId.AXE), green, "station-free recipe stays green")
+
+	# With both stations everything is craftable.
+	panel.refresh(rich, true, true)
+	for recipe in Inventory.RECIPES:
+		check_eq(_row_color(panel, recipe.output), green,
+				"%s row turns green when craftable" % Inventory.item_name(recipe.output))
+	_free_ui(parent)
+
+
+func test_craft_panel_toggles() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var panel = ui.get("craft_panel")
+	check(panel != null, "GameUI must expose the CraftPanel")
+	if panel == null:
+		_free_ui(parent)
+		return
+	panel.toggle()
+	check(panel.is_open(), "toggle opens the panel")
+	check(panel.visible, "open panel is visible")
+	panel.toggle()
+	check(not panel.is_open(), "toggle closes it again")
+	check(not panel.visible, "closed panel is hidden")
+	var craft_button = ui.get("craft_button")
+	check(craft_button != null, "GameUI exposes the Craft button")
+	if craft_button != null:
+		check_eq(craft_button.text, "Craft", "the button is labelled Craft")
+		craft_button.pressed.emit()
+		check(panel.is_open(), "the Craft button opens the panel")
+		craft_button.pressed.emit()
+		check(not panel.is_open(), "the Craft button closes it again")
+	_free_ui(parent)
+
+
+func test_craft_panel_emits_craft_requested() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var panel = ui.get("craft_panel")
+	check(panel != null, "GameUI must expose the CraftPanel")
+	if panel == null:
+		_free_ui(parent)
+		return
+	var requested: Array = []
+	panel.craft_requested.connect(func(item_id: int) -> void: requested.append(item_id))
+	_row_for(panel, Inventory.ItemId.WALL).button.pressed.emit()
+	check_eq(requested, [Inventory.ItemId.WALL], "pressing a row asks for its item")
+	panel.rows[0].button.pressed.emit()
+	check_eq(requested, [Inventory.ItemId.WALL, Inventory.RECIPES[0].output],
+			"every row maps to its recipe")
+	_free_ui(parent)
+
+
+func test_hotbar_has_ten_slots() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var hotbar = ui.get("hotbar")
+	check(hotbar != null, "GameUI must expose the Hotbar")
+	if hotbar == null:
+		_free_ui(parent)
+		return
+	check_eq(hotbar.slots.size(), 10, "10 hotbar slots")
+	check_eq(hotbar.size, Vector2(480, 44), "hotbar is 10 slots of 44 plus 4 px gaps wide")
+	check_eq(hotbar.anchor_left, 0.5, "hotbar is centered horizontally")
+	check_eq(hotbar.anchor_right, 0.5, "hotbar is centered horizontally")
+	check_eq(hotbar.anchor_top, 1.0, "hotbar sits on the bottom edge")
+	check_eq(hotbar.anchor_bottom, 1.0, "hotbar sits on the bottom edge")
+	check_almost(hotbar.offset_left, -240.0, 0.01, "hotbar starts half its width left of center")
+	check_almost(hotbar.offset_top, -72.0, 0.01, "hotbar is 72 px above the bottom edge")
+	for i in 10:
+		var slot = hotbar.slots[i]
+		check_eq(slot.bg.size, Vector2(44, 44), "slot %d is 44x44" % i)
+		check_almost(slot.bg.position.x, i * 48.0, 0.01, "slot %d leaves a 4 px gap" % i)
+		check_eq(slot.bg.position.y, 0.0, "slots share one row")
+	_free_ui(parent)
+
+
+func test_hotbar_refresh_fills_slots_in_order() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var hotbar = ui.get("hotbar")
+	check(hotbar != null, "GameUI must expose the Hotbar")
+	if hotbar == null:
+		_free_ui(parent)
+		return
+	var inv := _inv([[Inventory.ItemId.AXE, 1], [Inventory.ItemId.SWORD, 1],
+			[Inventory.ItemId.CAMPFIRE, 3]])
+	var items := Inventory.hotbar_items(inv)
+	check_eq(items, [Inventory.ItemId.AXE, Inventory.ItemId.SWORD,
+			Inventory.ItemId.CAMPFIRE], "hotbar order is axe, sword, campfire")
+	hotbar.refresh(items, 0, inv)
+	check_eq(hotbar.slots[0].label.text, "Kapak", "first slot shows the axe")
+	check_eq(hotbar.slots[1].label.text, "Pedang", "second slot shows the sword")
+	check_eq(hotbar.slots[2].label.text, "Api", "placeable uses its short label")
+	check_eq(hotbar.slots[0].count.text, "", "tools show no count")
+	check_eq(hotbar.slots[2].count.text, "3", "placeables show their count")
+	for i in range(3, 10):
+		check_eq(hotbar.slots[i].label.text, "", "slot %d stays empty" % i)
+	hotbar.refresh([Inventory.ItemId.AXE], 0, inv)
+	check_eq(hotbar.slots[1].label.text, "", "stale slot content is cleared")
+	check_eq(hotbar.slots[2].count.text, "", "stale counts are cleared")
+	_free_ui(parent)
+
+
+func test_hotbar_selection_highlight() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var hotbar = ui.get("hotbar")
+	check(hotbar != null, "GameUI must expose the Hotbar")
+	if hotbar == null:
+		_free_ui(parent)
+		return
+	var inv := _inv([[Inventory.ItemId.AXE, 1], [Inventory.ItemId.CAMPFIRE, 2]])
+	var items := Inventory.hotbar_items(inv)
+	var gold := Color8(90, 78, 34)
+	var normal := Color8(20, 20, 28)
+	hotbar.refresh(items, 1, inv)
+	check_eq(hotbar.slots[1].bg.color, gold, "selected slot is dark gold")
+	check_eq(hotbar.slots[0].bg.color, normal, "unselected slot keeps its dark background")
+	hotbar.refresh(items, 0, inv)
+	check_eq(hotbar.slots[0].bg.color, gold, "selection moves")
+	check_eq(hotbar.slots[1].bg.color, normal, "old selection loses the highlight")
+	hotbar.refresh(items, 7, inv)
+	check_eq(hotbar.slots[7].bg.color, normal, "an empty selected slot is not highlighted")
 	_free_ui(parent)

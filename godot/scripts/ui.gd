@@ -1,14 +1,16 @@
 class_name GameUI
 extends Control
-## In-game HUD, ported from src/ui.rs (Hud): survival bars, interaction
-## prompt, clock, level, quest tracker, gather progress, damage vignette
-## and the level-up banner.
+## In-game HUD and mobile controls, ported from src/ui.rs: survival bars,
+## interaction prompt, clock, level, quest tracker, gather progress,
+## damage vignette, level-up banner, the toggleable craft panel and the
+## bottom-center hotbar.
 ##
 ## Entry point (static factory, chosen over a node method so main.gd can
-## build the HUD without pre-placing anything in main.tscn):
+## build the UI without pre-placing anything in main.tscn):
 ##   var ui := GameUI.build(canvas_layer)
-## then push state with ui.update_hud(...), ui.set_vignette(...) and
-## ui.show_banner(...).
+## then push state with ui.update_hud(...), ui.set_vignette(...),
+## ui.show_banner(...), ui.craft_panel.refresh(...) and
+## ui.hotbar.refresh(...).
 ##
 ## No emoji: the Android default font does not render them.
 
@@ -34,6 +36,31 @@ const COLOR_GATHER := Color8(160, 230, 120)
 const COLOR_TEXT := Color8(235, 235, 240)
 const COLOR_BANNER := Color8(255, 230, 120)
 const COLOR_VIGNETTE := Color(1.0, 0.16, 0.16, 0.35)
+
+## Craft panel colors, matching ui.rs: dark overlay, light-green rows when
+## the recipe is craftable and grey rows when it is not.
+const COLOR_PANEL_BG := Color8(14, 14, 22)
+const COLOR_CRAFT_OK := Color8(205, 240, 185)
+const COLOR_CRAFT_OFF := Color8(125, 125, 140)
+
+## Craft panel geometry (ui.rs: 356 wide, 30 per row + header).
+const CRAFT_PANEL_POS := Vector2(16.0, 150.0)
+const CRAFT_PANEL_WIDTH := 356.0
+const CRAFT_HEADER_HEIGHT := 30.0
+const CRAFT_ROW_HEIGHT := 30.0
+const CRAFT_ROW_WIDTH := 344.0
+const CRAFT_FONT_SIZE := 16
+
+## Hotbar geometry (ui.rs SLOT_SIZE/SLOT_GAP/HOTBAR_SLOTS).
+const SLOT_SIZE := 44.0
+const SLOT_GAP := 4.0
+const SLOT_FONT_SIZE := 13
+const COUNT_FONT_SIZE := 12
+## Distance from the bottom edge to the top of the bar (ui.rs screen.y - 72).
+const HOTBAR_BOTTOM_MARGIN := 72.0
+
+const COLOR_SLOT_BG := Color8(20, 20, 28)
+const COLOR_SLOT_SELECTED := Color8(90, 78, 34)
 
 ## Readable on a phone in landscape.
 const FONT_SIZE := 18
@@ -219,10 +246,185 @@ class Hud extends Control:
 		return label
 
 
+## One recipe row: its button, the label drawn over it and the item it crafts.
+class CraftRow extends RefCounted:
+	var button: Button
+	var label: Label
+	var output: int
+
+
+## Toggleable crafting overlay listing every recipe, ported from the Rust
+## CraftPanel: a dark panel with one button+label row per recipe. The rows
+## are a viewer for the bot; pressing one only emits craft_requested.
+class CraftPanel extends Control:
+	## Asks the game to craft `item_id` (wired by main.gd).
+	signal craft_requested(item_id: int)
+
+	## CraftRow per Inventory.RECIPES entry, in recipe order.
+	var rows: Array = []
+
+	## Builds the panel under `parent`; it starts closed.
+	func build(parent: Control) -> void:
+		name = "CraftPanel"
+		position = GameUI.CRAFT_PANEL_POS
+		size = Vector2(GameUI.CRAFT_PANEL_WIDTH,
+				GameUI.CRAFT_HEADER_HEIGHT + Inventory.RECIPES.size() * GameUI.CRAFT_ROW_HEIGHT + 10.0)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		visible = false
+
+		var bg := ColorRect.new()
+		bg.name = "Background"
+		bg.color = GameUI.COLOR_PANEL_BG
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(bg)
+
+		var header := Label.new()
+		header.name = "Header"
+		header.text = "Crafting · tekan C untuk tutup"
+		header.position = Vector2(8.0, 4.0)
+		header.size = Vector2(340.0, 24.0)
+		header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header.add_theme_font_size_override("font_size", GameUI.FONT_SIZE)
+		header.add_theme_color_override("font_color", GameUI.COLOR_TEXT)
+		add_child(header)
+
+		for i in Inventory.RECIPES.size():
+			var recipe: Inventory.Recipe = Inventory.RECIPES[i]
+			var row := CraftRow.new()
+			row.output = recipe.output
+
+			var button := Button.new()
+			button.name = "Row%d" % i
+			button.position = Vector2(4.0, GameUI.CRAFT_HEADER_HEIGHT + i * GameUI.CRAFT_ROW_HEIGHT)
+			button.size = Vector2(GameUI.CRAFT_ROW_WIDTH, 26.0)
+			button.mouse_filter = Control.MOUSE_FILTER_STOP
+			button.pressed.connect(func() -> void: craft_requested.emit(row.output))
+
+			var label := Label.new()
+			label.name = "Text"
+			label.position = Vector2(10.0, 3.0)
+			label.size = Vector2(320.0, 20.0)
+			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			label.add_theme_font_size_override("font_size", GameUI.CRAFT_FONT_SIZE)
+			label.add_theme_color_override("font_color", GameUI.COLOR_CRAFT_OFF)
+			button.add_child(label)
+
+			add_child(button)
+			row.button = button
+			row.label = label
+			rows.append(row)
+
+		parent.add_child(self)
+
+	## Opens the panel when closed and closes it when open.
+	func toggle() -> void:
+		visible = not visible
+
+	func is_open() -> bool:
+		return visible
+
+	## Rewrites every row's "Name · cost" label and its availability color.
+	func refresh(inv: Inventory, near_workbench: bool, near_campfire: bool) -> void:
+		for row in rows:
+			var recipe := Inventory.recipe_for(row.output)
+			if recipe == null:
+				continue
+			row.label.text = "%s · %s" % [Inventory.item_name(row.output), recipe.cost_text()]
+			var craftable := Inventory.can_craft(recipe, inv, near_workbench, near_campfire)
+			row.label.add_theme_color_override("font_color",
+					GameUI.COLOR_CRAFT_OK if craftable else GameUI.COLOR_CRAFT_OFF)
+
+
+## One hotbar slot: its background and the two text lines drawn on it.
+class HotbarSlot extends RefCounted:
+	var bg: ColorRect
+	var label: Label
+	var count: Label
+
+
+## Bottom-center hotbar showing owned tools/placeables, ported from the
+## Rust Hotbar. It only displays; selection and use happen in the game.
+class Hotbar extends Control:
+	## HotbarSlot per slot, left to right.
+	var slots: Array = []
+
+	## Builds the 10 slots under `parent`.
+	func build(parent: Control) -> void:
+		name = "Hotbar"
+		anchor_left = 0.5
+		anchor_right = 0.5
+		anchor_top = 1.0
+		anchor_bottom = 1.0
+		var width := Inventory.HOTBAR_SLOTS * (GameUI.SLOT_SIZE + GameUI.SLOT_GAP)
+		offset_left = -width / 2.0
+		offset_right = width / 2.0
+		offset_top = -GameUI.HOTBAR_BOTTOM_MARGIN
+		offset_bottom = -GameUI.HOTBAR_BOTTOM_MARGIN + GameUI.SLOT_SIZE
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		for i in Inventory.HOTBAR_SLOTS:
+			var bg := ColorRect.new()
+			bg.name = "Slot%d" % i
+			bg.position = Vector2(i * (GameUI.SLOT_SIZE + GameUI.SLOT_GAP), 0.0)
+			bg.size = Vector2(GameUI.SLOT_SIZE, GameUI.SLOT_SIZE)
+			bg.color = GameUI.COLOR_SLOT_BG
+			bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+			var label := _make_slot_label(bg, "Label", Vector2(4.0, 2.0), Vector2(36.0, 22.0),
+					GameUI.SLOT_FONT_SIZE, HORIZONTAL_ALIGNMENT_CENTER)
+			var count := _make_slot_label(bg, "Count", Vector2(26.0, 24.0), Vector2(18.0, 16.0),
+					GameUI.COUNT_FONT_SIZE, HORIZONTAL_ALIGNMENT_RIGHT)
+
+			add_child(bg)
+			var slot := HotbarSlot.new()
+			slot.bg = bg
+			slot.label = label
+			slot.count = count
+			slots.append(slot)
+
+		parent.add_child(self)
+
+	## Fills every slot from `items` (short labels; counts for placeables)
+	## and highlights slot `selected` in dark gold when it holds an item.
+	func refresh(items: Array, selected: int, inv: Inventory) -> void:
+		for i in slots.size():
+			var slot: HotbarSlot = slots[i]
+			var item := -1
+			if i < items.size():
+				item = items[i]
+			var has_item := item >= 0
+			slot.label.text = Inventory.ITEM_INFO[item]["label"] if has_item else ""
+			slot.count.text = str(inv.count(item)) if has_item and Inventory.is_placeable(item) else ""
+			var highlighted := i == selected and has_item
+			slot.bg.color = GameUI.COLOR_SLOT_SELECTED if highlighted else GameUI.COLOR_SLOT_BG
+
+	## One text line on a slot, outlined so it stays readable.
+	static func _make_slot_label(parent: Control, label_name: String, pos: Vector2,
+			label_size: Vector2, font_size: int, alignment: int) -> Label:
+		var label := Label.new()
+		label.name = label_name
+		label.position = pos
+		label.size = label_size
+		label.horizontal_alignment = alignment
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.add_theme_font_size_override("font_size", font_size)
+		label.add_theme_color_override("font_color", GameUI.COLOR_TEXT)
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		label.add_theme_constant_override("outline_size", 3)
+		parent.add_child(label)
+		return label
+
+
 var hud: Hud
+var craft_panel: CraftPanel
+var hotbar: Hotbar
+## Top-right "Craft" button that opens and closes the craft panel.
+var craft_button: Button
 
 
-## Builds the HUD under `parent` (usually a CanvasLayer) and returns it.
+## Builds the HUD, craft panel, hotbar and Craft button under `parent`
+## (usually a CanvasLayer) and returns the UI root.
 static func build(parent: Control) -> GameUI:
 	var ui := GameUI.new()
 	ui.name = "GameUI"
@@ -231,6 +433,21 @@ static func build(parent: Control) -> GameUI:
 	ui.hud = Hud.new()
 	ui.hud.build()
 	ui.add_child(ui.hud)
+	ui.hotbar = Hotbar.new()
+	ui.hotbar.build(ui)
+	ui.craft_panel = CraftPanel.new()
+	ui.craft_panel.build(ui)
+	ui.craft_button = Button.new()
+	ui.craft_button.name = "CraftButton"
+	ui.craft_button.text = "Craft"
+	ui.craft_button.anchor_left = 1.0
+	ui.craft_button.anchor_right = 1.0
+	ui.craft_button.offset_left = -120.0
+	ui.craft_button.offset_right = -16.0
+	ui.craft_button.offset_top = GameUI.MARGIN_TOP
+	ui.craft_button.offset_bottom = GameUI.MARGIN_TOP + 40.0
+	ui.craft_button.pressed.connect(ui.craft_panel.toggle)
+	ui.add_child(ui.craft_button)
 	parent.add_child(ui)
 	return ui
 
