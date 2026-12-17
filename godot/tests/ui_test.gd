@@ -445,3 +445,30 @@ func test_hotbar_selection_highlight() -> void:
 	hotbar.refresh(items, 7, inv)
 	check_eq(hotbar.slots[7].bg.color, normal, "an empty selected slot is not highlighted")
 	_free_ui(parent)
+
+
+func test_safe_area_moves_hud_craft_and_hotbar() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	check(ui.has_method("set_safe_area"), "GameUI must expose set_safe_area")
+	if not ui.has_method("set_safe_area"):
+		_free_ui(parent)
+		return
+	ui.set_safe_area(Vector4i(60, 10, 20, 30))
+	check_eq(ui.hud.panel.position, Vector2(76.0, 26.0),
+			"HUD block moves inside the top-left inset")
+	check_eq(ui.craft_panel.position, GameUI.CRAFT_PANEL_POS + Vector2(60.0, 10.0),
+			"craft panel follows the same inset")
+	check_almost(ui.craft_button.offset_top, 26.0, 0.01, "craft button clears the top inset")
+	check_almost(ui.craft_button.offset_right, -36.0, 0.01, "craft button clears the right inset")
+	check_almost(ui.hotbar.offset_top, -102.0, 0.01, "hotbar clears the bottom inset")
+	check_almost(ui.hotbar.offset_bottom, -58.0, 0.01, "hotbar keeps its 44 px height")
+	ui.set_safe_area(Vector4i.ZERO)
+	check_eq(ui.hud.panel.position, Vector2(16.0, 16.0),
+			"zero insets restore the base margins")
+	_free_ui(parent)

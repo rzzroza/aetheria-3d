@@ -60,6 +60,11 @@ var trauma := Fx.Trauma.new()
 var hit_stop := Fx.HitStop.new()
 var particles := Fx.Particles.new()
 
+## One-shot sound names queued during the current update ("chop", "hit",
+## "pickup", "hurt", "levelup", "craft"). main.gd drains and plays them;
+## the simulation itself never touches audio.
+var sfx_events: Array = []
+
 ## Where autosaves go. Tests point this at a scratch file.
 var save_path: String = SaveSystem.SAVE_PATH
 
@@ -337,6 +342,7 @@ func craft_item(output: int) -> bool:
 		return false
 	if not Inventory.craft(recipe, inventory, near_workbench, near_campfire):
 		return false
+	sfx_events.append(&"craft")
 	var reward := quests.on_event(Progression.QuestLog.QuestEventType.CRAFTED, output, 1)
 	if not reward.is_empty():
 		grant_reward(reward)
@@ -399,6 +405,7 @@ func add_xp(amount: float) -> void:
 		player.stats.hp = minf(player.stats.hp + 20.0 * float(gained), player.stats.max_hp)
 		banner = 2.5
 		trauma.add(0.25)
+		sfx_events.append(&"levelup")
 
 
 ## Applies a quest reward: XP, the reward item and the level banner.
@@ -458,6 +465,8 @@ func _gather(resource: World.ResourceNode) -> void:
 	resource.respawn = World.resource_respawn_secs(resource.kind)
 	if resource.node != null:
 		resource.node.visible = false
+	sfx_events.append(&"chop")
+	sfx_events.append(&"pickup")
 
 
 ## Recomputes the station proximity flags and heals beside a campfire.
@@ -499,6 +508,7 @@ func _sleep() -> void:
 func _attack() -> void:
 	if not player.try_attack():
 		return
+	sfx_events.append(&"hit")
 	var damage := Inventory.best_weapon_damage(inventory) + bonus_damage
 	var deaths := enemies.damage_in_cone(player.pos, player.yaw, 2.6, damage)
 	for death in deaths:
@@ -524,6 +534,7 @@ func _on_enemy_hit(damage: float) -> void:
 	player.stats.damage(damage)
 	_hurt_accum += damage
 	hurt_cd = 0.6
+	sfx_events.append(&"hurt")
 
 
 ## Puts the player back at the spawn point with a fresh 60 hp / hunger.

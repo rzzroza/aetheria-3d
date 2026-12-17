@@ -20,9 +20,12 @@ const BAR_HEIGHT := 14.0
 const GATHER_WIDTH := 180.0
 const GATHER_HEIGHT := 8.0
 
-## HUD block margins. Task 22 swaps these for the device safe-area insets.
+## HUD block margins; the device safe-area insets (set_safe_area) are added
+## on top of them.
 const MARGIN_LEFT := 16.0
 const MARGIN_TOP := 16.0
+## Height of the top-right Craft button.
+const CRAFT_BUTTON_HEIGHT := 40.0
 
 ## Seconds the level-up banner stays on screen.
 const BANNER_SECONDS := 2.0
@@ -69,6 +72,9 @@ const BANNER_FONT_SIZE := 32
 ## The HUD widget tree. Every part that changes at runtime is kept as a
 ## field so update_hud() can reach it without node-path lookups.
 class Hud extends Control:
+	## Top-left block holding the bars, clock, level, prompt, gather and
+	## quest lines; moved by set_safe_area().
+	var panel: Control
 	var hp_bar: Control
 	var hp_fill: ColorRect
 	var hunger_bar: Control
@@ -101,7 +107,7 @@ class Hud extends Control:
 		vignette = _make_vignette()
 		add_child(vignette)
 
-		var panel := Control.new()
+		panel = Control.new()
 		panel.name = "Panel"
 		panel.position = Vector2(GameUI.MARGIN_LEFT, GameUI.MARGIN_TOP)
 		panel.size = Vector2(460.0, 170.0)
@@ -158,6 +164,14 @@ class Hud extends Control:
 		banner.text = text
 		banner.visible = true
 		_banner_left = GameUI.BANNER_SECONDS
+
+	## Moves the HUD block and the banner inside the device safe area
+	## (insets in UI pixels: x = left, y = top, z = right, w = bottom).
+	func set_safe_area(insets: Vector4i) -> void:
+		panel.position = Vector2(
+			GameUI.MARGIN_LEFT + float(insets.x), GameUI.MARGIN_TOP + float(insets.y))
+		banner.offset_top = 80.0 + float(insets.y)
+		banner.offset_bottom = 120.0 + float(insets.y)
 
 	## Counts the banner down (called by the engine every frame).
 	func _process(delta: float) -> void:
@@ -445,7 +459,7 @@ static func build(parent: Control) -> GameUI:
 	ui.craft_button.offset_left = -120.0
 	ui.craft_button.offset_right = -16.0
 	ui.craft_button.offset_top = GameUI.MARGIN_TOP
-	ui.craft_button.offset_bottom = GameUI.MARGIN_TOP + 40.0
+	ui.craft_button.offset_bottom = GameUI.MARGIN_TOP + GameUI.CRAFT_BUTTON_HEIGHT
 	ui.craft_button.pressed.connect(ui.craft_panel.toggle)
 	ui.add_child(ui.craft_button)
 	parent.add_child(ui)
@@ -467,3 +481,17 @@ func set_vignette(shown: bool) -> void:
 ## Shows a short center banner (for example "LEVEL UP"); it hides itself.
 func show_banner(text: String) -> void:
 	hud.show_banner(text)
+
+
+## Keeps the HUD, craft panel/button and hotbar inside the device safe area
+## (notch, rounded corners, system bars). Insets are in UI pixels:
+## x = left, y = top, z = right, w = bottom. The vignette stays full-screen.
+func set_safe_area(insets: Vector4i) -> void:
+	hud.set_safe_area(insets)
+	craft_panel.position = CRAFT_PANEL_POS + Vector2(float(insets.x), float(insets.y))
+	craft_button.offset_top = MARGIN_TOP + float(insets.y)
+	craft_button.offset_bottom = MARGIN_TOP + float(insets.y) + CRAFT_BUTTON_HEIGHT
+	craft_button.offset_left = -120.0 - float(insets.z)
+	craft_button.offset_right = -16.0 - float(insets.z)
+	hotbar.offset_top = -(HOTBAR_BOTTOM_MARGIN + float(insets.w))
+	hotbar.offset_bottom = -(HOTBAR_BOTTOM_MARGIN + float(insets.w)) + SLOT_SIZE

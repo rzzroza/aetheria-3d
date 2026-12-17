@@ -408,6 +408,26 @@ func test_autosave_every_thirty_seconds() -> void:
 	_cleanup()
 
 
+func test_sfx_events_follow_the_rust_points() -> void:
+	var game := _make()
+	var resource := _put_player_next_to_resource(game)
+	resource.kind = World.ResourceKind.BUSH
+	var intent := _empty()
+	intent.interact = true
+	for i in 20:
+		game.update(0.1, intent)
+	check(game.sfx_events.has(&"chop"), "gathering queues the chop sound")
+	check(game.sfx_events.has(&"pickup"), "gathering queues the pickup sound")
+	game.sfx_events.clear()
+	game.inventory.add(Inventory.ItemId.WOOD, 3)
+	game.craft_item(Inventory.ItemId.AXE)
+	check(game.sfx_events.has(&"craft"), "crafting queues the craft sound")
+	game.sfx_events.clear()
+	game.add_xp(1000.0)
+	check(game.sfx_events.has(&"levelup"), "a level up queues the level song")
+	_cleanup()
+
+
 func test_all_edge_intents_reset_after_update() -> void:
 	var game := _make()
 	var intent := _empty()
