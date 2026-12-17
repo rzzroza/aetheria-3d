@@ -7,6 +7,25 @@ extends RefCounted
 ## [-WORLD_HALF, WORLD_HALF] on both axes.
 const WORLD_HALF := 80.0
 
+## Gatherable world props.
+enum ResourceKind { TREE, ROCK, BUSH }
+
+
+## A gatherable world object: its kind, prop node, ground position and
+## depletion/respawn state.
+class ResourceNode:
+	var kind: int
+	var node: Node3D
+	var position: Vector3
+	var depleted := false
+	## Seconds until respawn while depleted.
+	var respawn := 0.0
+
+	func _init(kind_: int = 0, node_: Node3D = null, position_: Vector3 = Vector3.ZERO) -> void:
+		kind = kind_
+		node = node_
+		position = position_
+
 
 ## Deterministic hash of an integer lattice point, in [0, 1]. Every step
 ## wraps at 32 bits (GDScript ints are 64-bit) so it matches the Rust u32 math.
@@ -153,3 +172,243 @@ static func build_terrain(parent: Node3D) -> MeshInstance3D:
 	instance.mesh = mesh
 	parent.add_child(instance)
 	return instance
+
+
+# ---------------------------------------------------------------------------
+# Resources: trees, rocks, berry bushes
+# ---------------------------------------------------------------------------
+
+## Collision radius of a resource kind, in meters.
+static func resource_radius(kind: int) -> float:
+	match kind:
+		ResourceKind.ROCK:
+			return 0.85
+		ResourceKind.BUSH:
+			return 0.25
+		_:
+			return 0.45
+
+
+## Seconds a depleted resource takes to grow back.
+static func resource_respawn_secs(kind: int) -> float:
+	match kind:
+		ResourceKind.ROCK:
+			return 180.0
+		ResourceKind.BUSH:
+			return 45.0
+		_:
+			return 120.0
+
+
+## Gathering progress per second with bare hands.
+static func resource_gather_speed(kind: int) -> float:
+	match kind:
+		ResourceKind.ROCK:
+			return 0.15
+		ResourceKind.BUSH:
+			return 0.8
+		_:
+			return 0.5
+
+
+## Interaction prompt shown near a resource.
+static func resource_prompt(kind: int) -> String:
+	match kind:
+		ResourceKind.ROCK:
+			return "Tahan E · Tambang batu"
+		ResourceKind.BUSH:
+			return "Tahan E · Petik beri"
+		_:
+			return "Tahan E · Tebang pohon"
+
+
+## Loot from gathering a resource: an Array of [ItemId, amount] pairs,
+## drawn in the same order as the Rust original.
+static func resource_loot(kind: int, rng: GameRng) -> Array:
+	match kind:
+		ResourceKind.TREE:
+			var loot: Array = [[Inventory.ItemId.WOOD, rng.range_i(2, 4)]]
+			if rng.unit() < 0.4:
+				loot.append([Inventory.ItemId.FIBER, 1])
+			return loot
+		ResourceKind.ROCK:
+			return [[Inventory.ItemId.STONE, rng.range_i(2, 3)]]
+		_:
+			return [[Inventory.ItemId.BERRY, rng.range_i(1, 2)], [Inventory.ItemId.FIBER, 1]]
+
+
+## Spawns trees, rocks and bushes across the world (160/70/90) under
+## `parent` and returns the ResourceNode list. With `rng` null the layout is
+## seeded from the clock, like Rust's Rand::from_clock(); tests pass a
+## seeded GameRng so spawns are deterministic.
+static func spawn_resources(parent: Node3D, rng: GameRng = null) -> Array:
+	var gen := rng
+	if gen == null:
+		gen = GameRng.new_seeded(Time.get_ticks_usec() ^ GameRng.DEFAULT_SEED)
+	var resources: Array = []
+	var placed: Array[Vector3] = []
+	var limit := WORLD_HALF - 6.0
+
+	# (kind, count, min distance from spawn, min spacing between props)
+	var plan := [
+		[ResourceKind.TREE, 160, 8.0, 4.2],
+		[ResourceKind.ROCK, 70, 6.0, 5.0],
+		[ResourceKind.BUSH, 90, 5.0, 3.6],
+	]
+	for entry in plan:
+		var kind: int = entry[0]
+		var count: int = entry[1]
+		var min_origin: float = entry[2]
+		var spacing: float = entry[3]
+		var spawned := 0
+		var attempts := 0
+		while spawned < count and attempts < count * 40:
+			attempts += 1
+			var x := gen.range_f32(-limit, limit)
+			var z := gen.range_f32(-limit, limit)
+			if sqrt(x * x + z * z) < min_origin:
+				continue
+			var pos := Vector3(x, terrain_height(x, z), z)
+			var blocked := false
+			for p in placed:
+				if Vector2(p.x - pos.x, p.z - pos.z).length() < spacing:
+					blocked = true
+					break
+			if blocked:
+				continue
+			placed.append(pos)
+			var prop := _make_resource_prop(kind, gen)
+			prop.position = pos
+			prop.rotation.y = gen.range_f32(0.0, TAU)
+			parent.add_child(prop)
+			resources.append(ResourceNode.new(kind, prop, pos))
+			spawned += 1
+	return resources
+
+
+## Advances respawn timers: depleted props are hidden, and grow back
+## visible once their timer runs out.
+static func update_resources(resources: Array, dt: float) -> void:
+	for r: ResourceNode in resources:
+		if not r.depleted:
+			continue
+		if r.node != null:
+			r.node.visible = false
+		r.respawn -= dt
+		if r.respawn <= 0.0:
+			r.depleted = false
+			if r.node != null:
+				r.node.visible = true
+
+
+## Pushes `pos` out of the props' circle collisions on the XZ plane and
+## returns it. Depleted resources do not collide.
+static func collide_player(pos: Vector3, resources: Array) -> Vector3:
+	for r: ResourceNode in resources:
+		if r.depleted:
+			continue
+		var radius := resource_radius(r.kind) + 0.35
+		var dx := pos.x - r.position.x
+		var dz := pos.z - r.position.z
+		var dist_sq := dx * dx + dz * dz
+		if dist_sq < radius * radius and dist_sq > 1e-6:
+			var dist := sqrt(dist_sq)
+			var push := (radius - dist) / dist
+			pos.x += dx * push
+			pos.z += dz * push
+	return pos
+
+
+## Builds a resource prop from primitives, consuming RNG in the same order
+## as the Rust original: part colors first, then the overall scale.
+static func _make_resource_prop(kind: int, gen: GameRng) -> Node3D:
+	var prop := Node3D.new()
+	prop.name = "Resource"
+	match kind:
+		ResourceKind.TREE:
+			_add_part(prop, _cylinder_mesh(8, 0.22, 2.4), Color8(96, 66, 40), Vector3(0.0, 1.2, 0.0))
+			_add_part(prop, _cone_mesh(10, 1.6, 2.4), _tree_green(gen.range_f32(0.85, 1.15)), Vector3(0.0, 3.0, 0.0))
+			_add_part(prop, _cone_mesh(8, 1.1, 1.8), _tree_green(gen.range_f32(0.95, 1.25)), Vector3(0.0, 4.1, 0.0))
+			prop.scale = Vector3.ONE * gen.range_f32(0.85, 1.35)
+		ResourceKind.ROCK:
+			var shade := gen.range_f32(0.4, 0.62)
+			_add_part(
+				prop, _sphere_mesh(8, 6, 0.9), _rock_grey(shade),
+				Vector3(0.0, 0.45, 0.0), Vector3(1.0, 0.65, 0.9)
+			)
+			_add_part(prop, _sphere_mesh(6, 5, 0.45), _rock_grey(shade * 0.85), Vector3(0.55, 0.25, 0.3))
+			prop.scale = Vector3.ONE * gen.range_f32(0.7, 1.6)
+		_:
+			var g := gen.range_f32(0.8, 1.1)
+			var leaf := Color8(50, int(110.0 * g), 45)
+			var berry := Color8(190, 40, 55)
+			_add_part(
+				prop, _sphere_mesh(8, 6, 0.6), leaf,
+				Vector3(0.0, 0.4, 0.0), Vector3(1.1, 0.75, 1.0)
+			)
+			for i in 3:
+				var a := i * 2.1
+				_add_part(
+					prop, _sphere_mesh(5, 4, 0.09), berry,
+					Vector3(cos(a) * 0.5, 0.45 + 0.2 * sin(a * 1.7), sin(a) * 0.5)
+				)
+			prop.scale = Vector3.ONE * gen.range_f32(0.8, 1.2)
+	return prop
+
+
+static func _tree_green(g: float) -> Color:
+	return Color8(60, int(120.0 * g), 50)
+
+
+static func _rock_grey(s: float) -> Color:
+	return Color8(int(150.0 * s), int(150.0 * s), int(155.0 * s))
+
+
+## Adds one primitive part to a prop: mesh, colored material, offset,
+## optional part scale, and no shadow casting like the Rust build.
+static func _add_part(
+	parent: Node3D,
+	mesh: PrimitiveMesh,
+	color: Color,
+	offset: Vector3,
+	part_scale: Vector3 = Vector3.ONE
+) -> MeshInstance3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	mesh.material = material
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = offset
+	instance.scale = part_scale
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(instance)
+	return instance
+
+
+static func _cylinder_mesh(segments: int, radius: float, height: float) -> CylinderMesh:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = segments
+	mesh.rings = 1
+	return mesh
+
+
+static func _cone_mesh(segments: int, radius: float, height: float) -> CylinderMesh:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.0
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = segments
+	mesh.rings = 1
+	return mesh
+
+
+static func _sphere_mesh(segments: int, rings: int, radius: float) -> SphereMesh:
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = segments
+	mesh.rings = rings
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	return mesh
