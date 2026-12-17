@@ -1,9 +1,9 @@
 extends TestCase
-## Terrain rendering tests: the procedural grass texture, the 128x128
+## Terrain rendering tests: the procedural grass texture, the high-resolution
 ## segment terrain mesh and its material, mirroring build_terrain() in
 ## src/world.rs.
 
-const SEGMENTS := 128
+const SEGMENTS := World.TERRAIN_SEGMENTS
 const ROW := SEGMENTS + 1
 
 var _mesh: ArrayMesh = null
@@ -189,5 +189,8 @@ func test_material_uses_generated_texture() -> void:
 		check(mat.albedo_texture.get_width() >= Textures.SIZE, "material texture width")
 		check(mat.albedo_texture.get_height() >= Textures.SIZE, "material texture height")
 	check_almost(mat.roughness, 1.0, 1e-6, "terrain must stay fully rough")
+	check_almost(mat.metallic, 0.0, 1e-6, "terrain is not metal")
+	check_eq(mat.texture_filter, BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
+			"terrain must use anisotropic filtering")
 	check_almost(mat.uv1_scale.x, 1.0, 1e-6, "uv1_scale.x must stay 1")
 	check_almost(mat.uv1_scale.y, 1.0, 1e-6, "uv1_scale.y must stay 1")

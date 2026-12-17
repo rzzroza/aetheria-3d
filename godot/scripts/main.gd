@@ -56,6 +56,12 @@ var bot: Bot
 var ui: GameUI
 var sounds: SoundBank
 
+## Rendering quality nodes (Task 32), built under this node in _ready.
+var environment_node: WorldEnvironment
+var sun: DirectionalLight3D
+## Seconds since the sky/sun were last refreshed from the clock.
+var _graphics_timer := 0.0
+
 ## Meta state: 1x/2x/4x simulation speed, and whether all sound is muted.
 var speed_multiplier := 1.0
 var muted := false
@@ -83,6 +89,9 @@ func _ready() -> void:
 	sounds = SoundBank.new().build()
 	game = Game.new_game(self, true)
 	bot = Bot.new()
+	environment_node = Graphics.apply_environment(self)
+	sun = Graphics.apply_sun(self)
+	Graphics.update(environment_node, sun, game.time.sun_elevation())
 	ui = GameUI.build(ui_root)
 	# The UI and the meta buttons keep working while the world is paused.
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -107,6 +116,7 @@ func _process(delta: float) -> void:
 	game.update(frame_dt, intent)
 	_drain_sfx()
 	_refresh_ui()
+	_update_graphics(delta)
 	_update_camera(delta)
 
 
@@ -229,6 +239,18 @@ func _drain_sfx() -> void:
 		if SFX.has(event):
 			sounds.play(SFX[event], self)
 	game.sfx_events.clear()
+
+
+## Refreshes the sky, ambient, fog and sun from the clock a few times a
+## second; the palette changes smoothly, so per-frame updates are wasted.
+func _update_graphics(real_dt: float) -> void:
+	if environment_node == null:
+		return
+	_graphics_timer += real_dt
+	if _graphics_timer < Graphics.UPDATE_INTERVAL:
+		return
+	_graphics_timer = 0.0
+	Graphics.update(environment_node, sun, game.time.sun_elevation())
 
 
 ## Mirrors the simulation state into the HUD, craft panel and hotbar.

@@ -7,6 +7,10 @@ extends RefCounted
 ## [-WORLD_HALF, WORLD_HALF] on both axes.
 const WORLD_HALF := 80.0
 
+## Terrain grid resolution: 192x192 segments (up from 128) smooths the hills
+## without breaking the mobile vertex budget (~37k vertices).
+const TERRAIN_SEGMENTS := 192
+
 ## Gatherable world props.
 enum ResourceKind { TREE, ROCK, BUSH }
 
@@ -118,10 +122,11 @@ static func make_terrain_texture() -> ImageTexture:
 
 
 ## Builds the terrain mesh under `parent` and returns its node: a
-## 128x128 segment grid over the world, UVs repeating the texture every
-## 6 meters, height-field normals and the generated grass material.
+## TERRAIN_SEGMENTS x TERRAIN_SEGMENTS grid over the world, UVs repeating the
+## texture every 6 meters, height-field normals and the generated grass
+## material (fully rough, non-metallic, anisotropic filtering).
 static func build_terrain(parent: Node3D) -> MeshInstance3D:
-	const SEGMENTS := 128
+	const SEGMENTS := TERRAIN_SEGMENTS
 	var step := (WORLD_HALF * 2.0) / SEGMENTS
 	var row := SEGMENTS + 1
 	var vertices := PackedVector3Array()
@@ -167,6 +172,9 @@ static func build_terrain(parent: Node3D) -> MeshInstance3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_texture = Textures.terrain_albedo()
 	material.roughness = 1.0
+	material.metallic = 0.0
+	# Grazing-angle ground is the worst case for texture shimmer.
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mesh.surface_set_material(0, material)
 	var instance := MeshInstance3D.new()
 	instance.name = "Terrain"
