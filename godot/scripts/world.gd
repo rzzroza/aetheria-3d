@@ -412,3 +412,108 @@ static func _sphere_mesh(segments: int, rings: int, radius: float) -> SphereMesh
 	mesh.radius = radius
 	mesh.height = radius * 2.0
 	return mesh
+
+
+static func _box_mesh(size: Vector3) -> BoxMesh:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	return mesh
+
+
+# ---------------------------------------------------------------------------
+# Buildings: placeable structures
+# ---------------------------------------------------------------------------
+
+## A placed structure: what it is, its mesh node, where it stands and its
+## snapped yaw.
+class Building:
+	var kind: int
+	var node: Node3D
+	var position: Vector3
+	var yaw: float
+
+	func _init(kind_: int = 0, node_: Node3D = null, position_: Vector3 = Vector3.ZERO, yaw_: float = 0.0) -> void:
+		kind = kind_
+		node = node_
+		position = position_
+		yaw = yaw_
+
+
+## Snaps a yaw to the nearest quarter turn (walls and floors align to a grid).
+static func snap_rotation(yaw: float) -> float:
+	return roundf(yaw / (PI / 2.0)) * (PI / 2.0)
+
+
+## Position where a placeable lands: 3 m ahead of the player, on the terrain.
+static func placement_position(player_pos: Vector3, player_yaw: float) -> Vector3:
+	var x := player_pos.x + sin(player_yaw) * 3.0
+	var z := player_pos.z + cos(player_yaw) * 3.0
+	return Vector3(x, terrain_height(x, z), z)
+
+
+## Spawns a placed structure under `parent` and returns its node, or null
+## when `kind` is not placeable. A campfire also adds its point light.
+static func spawn_building(kind: int, pos: Vector3, yaw: float, parent: Node3D) -> Node3D:
+	if not Inventory.is_placeable(kind):
+		return null
+	var root := Node3D.new()
+	root.name = "Building"
+	root.position = pos
+	root.rotation.y = yaw
+	match kind:
+		Inventory.ItemId.CAMPFIRE:
+			_build_campfire(root)
+		Inventory.ItemId.WORKBENCH:
+			_build_workbench(root)
+		Inventory.ItemId.WALL:
+			_add_part(root, _box_mesh(Vector3(2.0, 2.0, 0.26)), Color8(140, 104, 66), Vector3(0.0, 1.0, 0.0))
+		Inventory.ItemId.FLOOR:
+			_add_part(root, _box_mesh(Vector3(2.0, 0.14, 2.0)), Color8(150, 112, 72), Vector3(0.0, 0.07, 0.0))
+		Inventory.ItemId.BEDROLL:
+			_add_part(root, _box_mesh(Vector3(0.9, 0.12, 1.9)), Color8(170, 60, 60), Vector3(0.0, 0.06, 0.0))
+			_add_part(
+				root, _sphere_mesh(12, 12, 0.3), Color8(235, 230, 220),
+				Vector3(0.0, 0.14, -0.75), Vector3(1.0, 0.4, 1.0)
+			)
+	parent.add_child(root)
+	if kind == Inventory.ItemId.CAMPFIRE:
+		_add_campfire_light(pos, parent)
+	return root
+
+
+## Six stones around three logs under a two-cone flame, like the Rust build.
+static func _build_campfire(root: Node3D) -> void:
+	var stone := Color8(120, 118, 115)
+	for i in 6:
+		var a := i * TAU / 6.0
+		_add_part(
+			root, _sphere_mesh(6, 5, 0.16), stone,
+			Vector3(cos(a) * 0.55, 0.1, sin(a) * 0.55), Vector3(1.0, 0.7, 1.0)
+		)
+	var log_color := Color8(110, 74, 42)
+	for i in 3:
+		var a := i * TAU / 3.0
+		var log := _add_part(root, _cylinder_mesh(6, 0.08, 0.8), log_color, Vector3(0.0, 0.12, 0.0))
+		log.basis = Basis(Vector3(cos(a), 0.0, sin(a)).normalized(), 0.5)
+	_add_part(root, _cone_mesh(7, 0.28, 0.55), Color8(255, 140, 40), Vector3(0.0, 0.32, 0.0))
+	_add_part(root, _cone_mesh(6, 0.15, 0.4), Color8(255, 220, 90), Vector3(0.0, 0.42, 0.0))
+
+
+## A wooden top on four legs.
+static func _build_workbench(root: Node3D) -> void:
+	_add_part(root, _box_mesh(Vector3(1.4, 0.12, 0.8)), Color8(130, 90, 55), Vector3(0.0, 0.9, 0.0))
+	for corner in [
+		Vector3(0.6, 0.45, 0.3), Vector3(-0.6, 0.45, 0.3),
+		Vector3(0.6, 0.45, -0.3), Vector3(-0.6, 0.45, -0.3),
+	]:
+		_add_part(root, _box_mesh(Vector3(0.12, 0.9, 0.12)), Color8(100, 68, 40), corner)
+
+
+## Warm point light of a campfire, 1 m above the flames.
+static func _add_campfire_light(pos: Vector3, parent: Node3D) -> void:
+	var light := OmniLight3D.new()
+	light.name = "CampfireLight"
+	light.position = pos + Vector3(0.0, 1.0, 0.0)
+	light.omni_range = 9.0
+	light.light_color = Color(1.0, 0.66, 0.32)
+	parent.add_child(light)
