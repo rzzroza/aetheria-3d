@@ -179,7 +179,7 @@ software, jadi bukan acuan HP; fps nyata harus diukur di device.
 - Performa lokal di Xvfb 1280x720 (Vulkan lavapipe, software): 1,4 fps,
   640 draw call, 257.924 primitive, 848 object. Target 60 fps di HP mid-range
   (Mobile renderer), jadi angka fps final wajib diukur di device.
-- Test: `260 tests, 0 failed`; smoke 300 frame (`--quit-after 300`) tanpa error.
+- Test: `262 tests, 0 failed`; smoke 300 frame (`--quit-after 300`) tanpa error.
 - APK final setelah art pass: ukurannya dicatat setelah run GitHub Actions pada push
   selesai; workflow `build-android` harus hijau dan artifact `apk` berisi
   `build/aetheria3d.apk`. Angka di tabel di atas berasal dari APK CI terakhir
