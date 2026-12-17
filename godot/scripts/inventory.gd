@@ -1,7 +1,7 @@
 class_name Inventory
 extends RefCounted
-## Carried item stacks and the item database, ported 1:1 from
-## src/inventory.rs. Recipes and crafting arrive in a later task.
+## Carried item stacks, the item database and the crafting recipes,
+## ported 1:1 from src/inventory.rs.
 
 ## Everything the player can carry.
 enum ItemId {
@@ -142,3 +142,87 @@ static func best_weapon_damage(inv: Inventory) -> float:
 		if inv.count(entry[0]) > 0:
 			best = maxf(best, entry[1])
 	return best
+
+
+# ---------------------------------------------------------------------------
+# Crafting
+# ---------------------------------------------------------------------------
+
+
+## One craftable item.
+class Recipe:
+	## ItemId produced by this recipe.
+	var output: int
+	## Ingredient list: [[id, required count], ...].
+	var cost: Array
+	## Stations that must be nearby before this can be crafted.
+	var needs_workbench: bool
+	var needs_campfire: bool
+
+	func _init(p_output: int, p_cost: Array, p_needs_workbench := false, p_needs_campfire := false) -> void:
+		output = p_output
+		cost = p_cost
+		needs_workbench = p_needs_workbench
+		needs_campfire = p_needs_campfire
+
+	## Human-readable cost, e.g. "3 Kayu + 2 Batu".
+	func cost_text() -> String:
+		var parts: Array[String] = []
+		for entry in cost:
+			parts.append("%d %s" % [entry[1], Inventory.item_name(entry[0])])
+		return " + ".join(parts)
+
+
+## All recipes, in display order. A GDScript `const` cannot hold Recipe
+## instances (constructors are not constant expressions), so the table is
+## a static var built once at class load.
+static var RECIPES: Array[Recipe] = _make_recipes()
+
+
+static func _make_recipes() -> Array[Recipe]:
+	var out: Array[Recipe] = []
+	out.append(Recipe.new(ItemId.AXE, [[ItemId.WOOD, 3]]))
+	out.append(Recipe.new(ItemId.PICKAXE, [[ItemId.WOOD, 3], [ItemId.STONE, 2]]))
+	out.append(Recipe.new(ItemId.SWORD, [[ItemId.WOOD, 2], [ItemId.STONE, 3]]))
+	out.append(Recipe.new(ItemId.TORCH, [[ItemId.WOOD, 1], [ItemId.FIBER, 2]]))
+	out.append(Recipe.new(ItemId.CAMPFIRE, [[ItemId.WOOD, 5], [ItemId.STONE, 5]]))
+	out.append(Recipe.new(ItemId.WORKBENCH, [[ItemId.WOOD, 8], [ItemId.STONE, 4]]))
+	out.append(Recipe.new(ItemId.WALL, [[ItemId.WOOD, 4]]))
+	out.append(Recipe.new(ItemId.FLOOR, [[ItemId.WOOD, 2]]))
+	out.append(Recipe.new(ItemId.BEDROLL, [[ItemId.WOOD, 3], [ItemId.FIBER, 4]]))
+	out.append(Recipe.new(ItemId.SPEAR, [[ItemId.WOOD, 4], [ItemId.STONE, 2], [ItemId.ESSENCE, 1]], true, false))
+	out.append(Recipe.new(ItemId.LANTERN, [[ItemId.ESSENCE, 2], [ItemId.WOOD, 2], [ItemId.STONE, 1]], true, false))
+	out.append(Recipe.new(ItemId.STEW, [[ItemId.BERRY, 3]], false, true))
+	out.append(Recipe.new(ItemId.POTION, [[ItemId.BERRY, 2], [ItemId.ESSENCE, 1]]))
+	return out
+
+
+## Recipe that produces `output`, or null when it is not craftable.
+static func recipe_for(output: int) -> Recipe:
+	for recipe in RECIPES:
+		if recipe.output == output:
+			return recipe
+	return null
+
+
+## Whether the recipe's station requirements and materials are satisfied.
+static func can_craft(recipe: Recipe, inv: Inventory, near_workbench: bool, near_campfire: bool) -> bool:
+	if recipe.needs_workbench and not near_workbench:
+		return false
+	if recipe.needs_campfire and not near_campfire:
+		return false
+	for entry in recipe.cost:
+		if inv.count(entry[0]) < entry[1]:
+			return false
+	return true
+
+
+## Crafts atomically: checks everything first, then consumes and adds.
+## Returns false (leaving the inventory untouched) on any failure.
+static func craft(recipe: Recipe, inv: Inventory, near_workbench: bool, near_campfire: bool) -> bool:
+	if not can_craft(recipe, inv, near_workbench, near_campfire):
+		return false
+	for entry in recipe.cost:
+		inv.remove(entry[0], entry[1])
+	inv.add(recipe.output, 1)
+	return true
