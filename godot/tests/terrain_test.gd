@@ -127,7 +127,11 @@ func test_normals_follow_the_height_field() -> void:
 			return
 
 
-func test_triangles_face_up() -> void:
+func test_triangles_are_front_facing_from_above() -> void:
+	# Godot treats clockwise triangles (as seen by the camera) as front
+	# faces, so the right-hand-rule normal of a front face seen from above
+	# points down (-Y) - Godot's own PlaneMesh is wound the same way. That is
+	# what keeps the terrain visible from above.
 	var mesh := _built()
 	if mesh == null:
 		return
@@ -144,9 +148,32 @@ func test_triangles_face_up() -> void:
 		var a := verts[ia]
 		var b := verts[ib]
 		var c := verts[ic]
-		if (b - a).cross(c - a).y <= 0.0:
-			check(false, "triangle %d does not face +Y: %s %s %s" % [t / 3, a, b, c])
+		if (b - a).cross(c - a).y >= 0.0:
+			check(false, "triangle %d is back-facing from above: %s %s %s" % [t / 3, a, b, c])
 			return
+
+
+func test_sample_cell_triangles_face_up() -> void:
+	# Both triangles of one cell, from their vertex positions: the pair must
+	# be front-facing when seen from above (negative right-hand-rule Y under
+	# Godot's clockwise convention) while the shading normals point +Y.
+	var mesh := _built()
+	if mesh == null:
+		return
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var cell := Vector2i(37, 53)
+	var first := (cell.y * SEGMENTS + cell.x) * 6
+	for t in [first, first + 3]:
+		var a := verts[indices[t]]
+		var b := verts[indices[t + 1]]
+		var c := verts[indices[t + 2]]
+		var n := (b - a).cross(c - a)
+		check(n.y < 0.0, "cell triangle %d is back-facing from above: %s" % [t / 3, n])
+		for idx in [indices[t], indices[t + 1], indices[t + 2]]:
+			check(normals[idx].y > 0.0, "shading normal not upward at vertex %d" % idx)
 
 
 func test_material_uses_generated_texture() -> void:

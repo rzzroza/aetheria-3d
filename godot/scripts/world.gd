@@ -128,13 +128,14 @@ static func build_terrain(parent: Node3D) -> MeshInstance3D:
 			var v10 := v00 + 1
 			var v01 := v00 + row
 			var v11 := v01 + 1
-			# Counter-clockwise seen from above -> +Y facing triangles.
+			# Godot treats clockwise triangles, as seen by the camera, as
+			# front faces, so this order keeps the terrain visible from above.
 			indices[k] = v00
-			indices[k + 1] = v01
-			indices[k + 2] = v10
+			indices[k + 1] = v10
+			indices[k + 2] = v01
 			indices[k + 3] = v10
-			indices[k + 4] = v01
-			indices[k + 5] = v11
+			indices[k + 4] = v11
+			indices[k + 5] = v01
 			k += 6
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
