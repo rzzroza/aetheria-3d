@@ -5,19 +5,49 @@ All bundled assets are CC0 (public domain) unless noted otherwise.
 ## Poly Haven - https://polyhaven.com (CC0)
 
 Textures (1k JPG, albedo + normal + roughness) in `godot/assets/textures/hd/`:
-- Grass Ground (`grass_ground`)
-- Bark Brown 01 (`bark_brown_01`)
-- Rock 06 (`rock_06`)
-- Leaves Forest Ground (`leaves_forest_ground`)
-- Dirt (`dirt`)
+- Grass Ground (`grass_ground`) - https://polyhaven.com/a/grass_ground
+- Bark Brown 01 (`bark_brown_01`) - https://polyhaven.com/a/bark_brown_01
+- Rock 06 (`rock_06`) - https://polyhaven.com/a/rock_06
+- Leaves Forest Ground (`leaves_forest_ground`) - https://polyhaven.com/a/leaves_forest_ground
+- Dirt (`dirt`) - https://polyhaven.com/a/dirt
+- Brown Mud Leaves 01 (`brown_mud_leaves_01`) - https://polyhaven.com/a/brown_mud_leaves_01
+- Pine Bark (`pine_bark`) - https://polyhaven.com/a/pine_bark
+- Mossy Rock (`mossy_rock`) - https://polyhaven.com/a/mossy_rock
+- Forest Leaves 02 (`forest_leaves_02`) - https://polyhaven.com/a/forest_leaves_02
+- Rough Wood (`rough_wood`) - https://polyhaven.com/a/rough_wood
+- Forest Ground 01 (`forrest_ground_01`) - https://polyhaven.com/a/forrest_ground_01
+- Rock Face 03 (`rock_face_03`) - https://polyhaven.com/a/rock_face_03
+- Rocky Terrain 02 (`rocky_terrain_02`) - https://polyhaven.com/a/rocky_terrain_02
+- Moss Wood (`moss_wood`) - https://polyhaven.com/a/moss_wood
+- Mud Forest (`mud_forest`) - https://polyhaven.com/a/mud_forest
+- Forest Floor (`forest_floor`) - https://polyhaven.com/a/forest_floor
+- Dry Riverbed Rock (`dry_riverbed_rock`) - https://polyhaven.com/a/dry_riverbed_rock
 
 Models (1k glTF) in `godot/assets/models/hd/`:
-- Island Tree 01 (`island_tree_01`)
-- Grass Medium 01 (`grass_medium_01`)
-- Moon Rock 01 (`moon_rock_01`)
+- Island Tree 01 (`island_tree_01`) - https://polyhaven.com/a/island_tree_01
+- Grass Medium 01 (`grass_medium_01`) - https://polyhaven.com/a/grass_medium_01
+- Moon Rock 01 (`moon_rock_01`) - https://polyhaven.com/a/moon_rock_01
+- Fern 02 (`fern_02`) - https://polyhaven.com/a/fern_02
+- Boulder 01 (`boulder_01`) - https://polyhaven.com/a/boulder_01
+- Dead Tree Trunk (`dead_tree_trunk`) - https://polyhaven.com/a/dead_tree_trunk
+- Dead Tree Trunk 02 (`dead_tree_trunk_02`) - https://polyhaven.com/a/dead_tree_trunk_02
+- Dry Branches Medium 01 (`dry_branches_medium_01`) - https://polyhaven.com/a/dry_branches_medium_01
+- Rock Moss Set 01 (`rock_moss_set_01`) - https://polyhaven.com/a/rock_moss_set_01
+- Rock Moss Set 02 (`rock_moss_set_02`) - https://polyhaven.com/a/rock_moss_set_02
+- Stone Fire Pit (`stone_fire_pit`) - https://polyhaven.com/a/stone_fire_pit
+- Tree Stump 01 (`tree_stump_01`) - https://polyhaven.com/a/tree_stump_01
+- Namaqualand Boulder 02 (`namaqualand_boulder_02`) - https://polyhaven.com/a/namaqualand_boulder_02
+- Wooden Lantern 01 (`wooden_lantern_01`) - https://polyhaven.com/a/wooden_lantern_01
+- Shrub 02 (`shrub_02`) - https://polyhaven.com/a/shrub_02
+- Grass Medium 02 (`grass_medium_02`) - https://polyhaven.com/a/grass_medium_02
+- Wooden Crate 01 (`wooden_crate_01`) - https://polyhaven.com/a/wooden_crate_01
+- Food Apple 01 (`food_apple_01`) - https://polyhaven.com/a/food_apple_01
+- Wooden Axe (`wooden_axe`) - https://polyhaven.com/a/wooden_axe
+- Rock 09 (`rock_09`) - https://polyhaven.com/a/rock_09
 
 HDRI in `godot/assets/sky/`:
-- Kloofendal 48d Partly Cloudy (Pure Sky) 1k HDR
+- Kloofendal 48d Partly Cloudy (Pure Sky) 1k HDR (`puresky_1k.hdr`) - https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+- Moonlit Golf 1k HDR (`moonlit_golf_1k.hdr`) - https://polyhaven.com/a/moonlit_golf
 
 Fir Tree 01 was downloaded but dropped: its mesh binary is 457 MB, above the
 GitHub 100 MB per-file limit, and far too dense for a mobile target.
