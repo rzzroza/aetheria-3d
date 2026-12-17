@@ -120,3 +120,38 @@ Steps:
 ## Final gate (controller)
 
 Final harness, push, CI green, APK artifact verified, merge to `main`, then the owner-facing recommendations.
+
+---
+
+## Task 46: Weather and living world
+
+**Owner directive:** "tambahan game supaya realistis" - approved 2026-12-17. Not X: ragdoll/cloth/ray tracing - mobile budget forbids.
+
+**Files:** Modify `godot/scripts/world.gd`, `godot/scripts/game.gd`, `godot/scripts/main.gd`, `godot/scripts/graphics.gd`, `godot/tests/world_test.gd`, `godot/tests/game_test.gd`, `godot/tests/graphics_test.gd`
+**Create:** `godot/scripts/weather.gd`, `godot/tests/weather_test.gd`
+**Do NOT touch:** `bot.gd`, `ui.gd`, `inventory.gd`, `skills.gd`, `models.gd`
+
+Steps:
+1. Weather state machine (bersih / berawan / hujan / badai) deterministic from day + world seed, smooth transitions: rain CPUParticles3D following the player (capped), wet darkening on terrain/props via material parameter, fog density lerp, wind gusts (sin sway amplitude on tree/grass transforms or shader time uniform).
+2. Lightning: sky flash + directional light pulse, thunder after a delay (audio hook only - sound wired in Task 47).
+3. Ecology: grazing critters (deer/rabbit) that flee from player and enemies, birds, wolf packs that hunt at night, fireflies at night via MultiMesh. All capped and pooled; animal AI is a tiny state machine (graze -> alert -> flee/hunt).
+4. Water realism: fresnel tint, shoreline foam strip, rain ripple decal on the water plane.
+5. Determinism: same seed + day => same weather sequence; animals use a render/eco RNG seeded from world seed, never the gameplay RNG.
+6. Tests: weather transition determinism, particle caps, animal state machine transitions, flee/hunt triggers, no gameplay-RNG consumption, frame budget static checks.
+7. `godot --headless --import`, full harness, commit.
+
+---
+
+## Task 47: Survival realism and audio
+
+**Files:** Modify `godot/scripts/game.gd`, `godot/scripts/bot.gd`, `godot/scripts/ui.gd`, `godot/scripts/inventory.gd`, `godot/scripts/sound.gd`, `godot/scripts/main.gd`, `godot/tests/game_test.gd`, `godot/tests/bot_test.gd`, `godot/tests/ui_test.gd`, `godot/tests/inventory_test.gd`, `godot/tests/sound_test.gd`
+**Create:** `godot/scripts/survival.gd`, `godot/tests/survival_test.gd`
+**Do NOT touch:** `enemies.gd`, `fx.gd`, `models.gd`, `world.gd`, `weather.gd`
+
+Steps:
+1. `survival.gd` needs: thirst (new), temperature (cold at night/rain, warm near campfire/shelter), wetness (rain), on top of the existing hunger. Effects: slow stamina regen, then HP drain at the extremes; HUD icons with warning pulses.
+2. Consumables: water sources (river drink / water skin item), warm tea, berries; campfire warms a radius; shelter reduces wetness. Save fields optional (old saves stay valid, defaults derived).
+3. Bot: drinks, eats, warms up, shelters in storms - extends its priority picker without breaking existing behavior.
+4. Audio: wire the CC0 sound library (downloaded in parallel) through pooled AudioStreamPlayers: footsteps per surface, wind/rain/birds ambience loops, fire crackle, combat hits, crafting, UI, quest toast, monster growls per kind, thunder. Bus layout master/SFX/ambience/music honoring the Task 36 volume settings.
+5. Tests: need decay/clamp math, temperature sources, bot consumption order, every wired sound has an existing stream + pool cap, UI icon states.
+6. Full harness, commit.
