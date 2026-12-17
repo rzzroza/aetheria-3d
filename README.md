@@ -93,7 +93,7 @@ AETHERIA_SMOKE=1 xvfb-run -a cargo run       # jalan 6 detik lalu keluar
 
 ## Versi Mobile (Godot)
 
-Port HP (Android, iOS siap) ada di `godot/`: Godot 4.7.2 + GDScript, dengan bot yang
+Port HP (Android; preset iOS ada tapi belum pernah di-build) ada di `godot/`: Godot 4.7.2 + GDScript, dengan bot yang
 memainkan seluruh loop survival-crafting secara otomatis. APK dihasilkan CI
 (`.github/workflows/android.yml`, artifact `apk`). Cara menjalankan, test, dan export
 Android/iOS ada di `godot/docs/EXPORT.md`.

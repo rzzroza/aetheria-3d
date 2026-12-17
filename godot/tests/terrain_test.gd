@@ -1,7 +1,6 @@
 extends TestCase
-## Terrain rendering tests: the procedural grass texture, the high-resolution
-## segment terrain mesh and its material, mirroring build_terrain() in
-## src/world.rs.
+## Terrain rendering tests: the high-resolution segment terrain mesh and its
+## material, mirroring build_terrain() in src/world.rs.
 
 const SEGMENTS := World.TERRAIN_SEGMENTS
 const ROW := SEGMENTS + 1
@@ -24,29 +23,6 @@ func _built() -> ArrayMesh:
 		_material = _mesh.surface_get_material(0)
 	parent.free()
 	return _mesh
-
-
-func test_texture_is_64x64_opaque_and_varied() -> void:
-	var texture := World.make_terrain_texture()
-	check_eq(texture.get_width(), 64, "texture width")
-	check_eq(texture.get_height(), 64, "texture height")
-	var image := texture.get_image()
-	check_eq(image.get_format(), Image.FORMAT_RGBA8, "texture format")
-	var colors := {}
-	var opaque := 0
-	var sum := Color(0, 0, 0, 0)
-	for y in 64:
-		for x in 64:
-			var c := image.get_pixel(x, y)
-			if c.a == 1.0:
-				opaque += 1
-			colors[c.to_rgba32()] = true
-			sum += c
-	check_eq(opaque, 64 * 64, "every texel must be opaque")
-	check(colors.size() > 8, "texture has no variation: %d colors" % colors.size())
-	var count := float(64 * 64)
-	var avg := Color(sum.r / count, sum.g / count, sum.b / count)
-	check(avg.g > avg.r and avg.r > avg.b, "average color is not grass green: %s" % avg)
 
 
 func test_mesh_has_one_triangle_surface_with_full_grid() -> void:

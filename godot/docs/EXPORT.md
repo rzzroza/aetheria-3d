@@ -14,7 +14,7 @@ ada di root `game3d/` dan tetap berjalan seperti biasa.
 | Package / bundle id | `com.rzzroza.aetheria3d` (Android dan iOS) |
 | Orientasi | Landscape |
 | Renderer | Mobile (VRAM compression ETC2/ASTC) |
-| Save | `user://save.json` (autosave tiap 30 detik + saat pause/keluar) |
+| Save | `user://save.json` (autosave tiap 30 detik + saat aplikasi di-pause/ditutup, bukan tombol Jeda) |
 | Preset export | `Android` dan `iOS` di `godot/export_presets.cfg` |
 
 ## Menjalankan di lokal
@@ -111,8 +111,9 @@ Yang bisa dilakukan pemain hanya mengatur meta - bot yang memainkan game:
 | Drag layar (atau klik kanan + geser mouse) | orbit kamera; pitch dibatasi; kamera kembali ke belakang player setelah 4 detik tanpa drag |
 
 - Safe area (notch / gesture bar) diterapkan ke HUD dan tombol meta.
-- Saat aplikasi ke background atau ditutup: game menyimpan lalu pause; kembali ke
-  foreground melanjutkan, kecuali pemain sendiri yang menekan Jeda.
+- Saat aplikasi ke background atau ditutup: game menyimpan lalu pause (event lifecycle
+  `NOTIFICATION_APPLICATION_PAUSED` / quit); kembali ke foreground melanjutkan, kecuali
+  pemain sendiri yang menekan Jeda. Tombol Jeda manual tidak menyimpan.
 - Shortcut keyboard (Esc / F / M) hanya untuk development desktop; tombolnya tetap
   bisa ditekan di layar sentuh.
 
@@ -152,17 +153,18 @@ godot/
 
 ## Ukuran & performa
 
-Diukur 2026-12-17 di mesin dev (aarch64 Linux). Angka fps lokal memakai rasterizer
+Diukur 2026-12-17 di mesin dev (aarch64 Linux). Satuan MB/KB di sini desimal
+(1 MB = 1.000.000 byte), bukan MiB. Angka fps lokal memakai rasterizer
 software, jadi bukan acuan HP; fps nyata harus diukur di device.
 
 | Item | Nilai |
 |---|---|
-| Ukuran project `godot/` (tanpa `.godot/` dan `build/`) | 378 KB (700 KB di disk) |
+| Ukuran project `godot/` (tanpa `.godot/` dan `build/`) | 378 KB (377.933 byte; ±0,7 MB di disk) |
 | Import cache `godot/.godot/` (di-ignore) | 11 KB |
 | Aset committed | `icon.svg` 367 B + placeholder README (tidak ada PNG/GLB) |
 | APK CI terakhir (sebelum art pass) | 28,4 MB (28.396.188 byte) |
 | - isi project di dalam APK (`assets/`) | 95 KB |
-| - library native Godot arm64 (uncompressed) | 74 MB (2 file) |
+| - library native Godot arm64 (uncompressed) | 77,6 MB (2 file) |
 
 - Budget ukuran aplikasi 5 GB: APK 28,4 MB sekitar 0,6% budget, source project di
   bawah 1 MB. Masih sangat jauh di bawah batas.
@@ -177,5 +179,7 @@ software, jadi bukan acuan HP; fps nyata harus diukur di device.
   640 draw call, 257.924 primitive, 848 object. Target 60 fps di HP mid-range
   (Mobile renderer), jadi angka fps final wajib diukur di device.
 - Test: `260 tests, 0 failed`; smoke 300 frame (`--quit-after 300`) tanpa error.
-- APK final setelah art pass: menunggu run GitHub Actions pada push; workflow
-  `build-android` harus hijau dan artifact `apk` berisi `build/aetheria3d.apk`.
+- APK final setelah art pass: ukurannya dicatat setelah run GitHub Actions pada push
+  selesai; workflow `build-android` harus hijau dan artifact `apk` berisi
+  `build/aetheria3d.apk`. Angka di tabel di atas berasal dari APK CI terakhir
+  sebelum art pass, jadi bukan ukuran final.

@@ -86,7 +86,8 @@ static func _load_png(path: String) -> Texture2D:
 	return load(path) as Texture2D
 
 
-## Loads the user:// cache copy, or null when this is the first launch.
+## Loads the user:// cache copy, or null when this is the first launch or the
+## file is unusable (undecodable, or not the SIZE the painters produce).
 ## user:// files are not imported by Godot, so the PNG is decoded directly.
 static func _load_cached(name: String) -> Texture2D:
 	var path := cache_dir + name + ".png"
@@ -95,21 +96,46 @@ static func _load_cached(name: String) -> Texture2D:
 	var image := Image.load_from_file(path)
 	if image == null:
 		return null
+	if image.get_width() != SIZE or image.get_height() != SIZE:
+		push_warning("texture cache %s ignored: %dx%d, expected %dx%d" % [
+			path, image.get_width(), image.get_height(), SIZE, SIZE])
+		return null
+	if image.get_format() != Image.FORMAT_RGBA8:
+		# A hand-dropped PNG can decode as another format; mipmap generation
+		# and the material assume RGBA8.
+		image.convert(Image.FORMAT_RGBA8)
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 
 
-## Writes a painted fallback to the user:// cache for the next launch.
+## Writes a painted fallback to the user:// cache for the next launch. The PNG
+## is written to a temp file and renamed into place, so a crash mid-write can
+## never leave a half-written cache file. Failures only warn: the cache is an
+## optimization and the freshly painted texture is already in memory.
 static func _save_cached(name: String, image: Image) -> void:
-	DirAccess.make_dir_recursive_absolute(cache_dir)
-	image.save_png(cache_dir + name + ".png")
+	var dir_error := DirAccess.make_dir_recursive_absolute(cache_dir)
+	if dir_error != OK:
+		push_warning("texture cache dir %s unavailable: %s" % [cache_dir, error_string(dir_error)])
+		return
+	var final_path := cache_dir + name + ".png"
+	var tmp_path := "%s%d.tmp" % [final_path, OS.get_process_id()]
+	var save_error := image.save_png(tmp_path)
+	if save_error != OK:
+		push_warning("texture cache write %s failed: %s" % [tmp_path, error_string(save_error)])
+		return
+	var rename_error := DirAccess.rename_absolute(tmp_path, final_path)
+	if rename_error != OK:
+		push_warning("texture cache rename %s -> %s failed: %s" % [
+			tmp_path, final_path, error_string(rename_error)])
+		DirAccess.remove_absolute(tmp_path)
 
 
 # ---------------------------------------------------------------------------
 # Procedural painters
 # ---------------------------------------------------------------------------
 
-## Paints the fallback for `name`.
+## Paints the fallback for `name`. An unknown name is a programming error:
+## log it and return an obvious magenta placeholder instead of a usable panel.
 static func _paint(name: String) -> Image:
 	match name:
 		"terrain_grass":
@@ -120,8 +146,29 @@ static func _paint(name: String) -> Image:
 			return _paint_rock()
 		"leaves":
 			return _paint_leaves()
-		_:
+		"ui_panel":
 			return _paint_ui_panel()
+		_:
+			push_error("Textures._paint: unknown texture '%s'" % name)
+			return _paint_missing()
+
+
+## Obvious placeholder for an unknown texture name: flat magenta.
+static func _paint_missing() -> Image:
+	var image := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	image.fill(Color.MAGENTA)
+	return image
+
+
+## Sets a speckle at (x, y) and, on the texture edge, its continuation on the
+## opposite edge: a fleck that lands on the seam keeps going when tiled.
+static func _set_fleck(image: Image, x: int, y: int, color: Color) -> void:
+	var size := image.get_width()
+	image.set_pixel(x, y, color)
+	if x == size - 1:
+		image.set_pixel(0, y, color)
+	if y == size - 1:
+		image.set_pixel(x, 0, color)
 
 
 ## Terrain ground: grass base, dirt patches, dark clumps and bright flecks.
@@ -146,8 +193,9 @@ static func _paint_terrain() -> Image:
 			c = c.lerp(dark, clampf((0.5 - n) * 1.8, 0.0, 0.55))
 			c = c.lerp(dirt, smoothstep(0.55, 0.78, patch) * 0.8)
 			if _hash(x, y) > 0.996:
-				c = c.lerp(Color(0.85, 0.82, 0.48), 0.55)
-			image.set_pixel(x, y, c)
+				_set_fleck(image, x, y, c.lerp(Color(0.85, 0.82, 0.48), 0.55))
+			else:
+				image.set_pixel(x, y, c)
 	return image
 
 
@@ -194,8 +242,9 @@ static func _paint_rock() -> Image:
 			c = c.lerp(dark, crack * 0.8)
 			c = c.lerp(light, d * 0.2)
 			if _hash(x, y) > 0.99:
-				c = c.lerp(light, 0.5)
-			image.set_pixel(x, y, c)
+				_set_fleck(image, x, y, c.lerp(light, 0.5))
+			else:
+				image.set_pixel(x, y, c)
 	return image
 
 

@@ -308,6 +308,8 @@ static func enemy(kind: int, body_mat: StandardMaterial3D = null, eye := Color.W
 	if mat == null:
 		mat = StandardMaterial3D.new()
 		mat.albedo_color = Color.WHITE
+	if kind < 0 or kind >= ENEMY_MODELS.size():
+		push_error("Models.enemy: unknown enemy kind %d (expected 0..%d)" % [kind, ENEMY_MODELS.size() - 1])
 	var name: String = ENEMY_MODELS[clampi(kind, 0, ENEMY_MODELS.size() - 1)]
 	var glb := load_model(name)
 	if glb != null:

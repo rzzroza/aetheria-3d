@@ -51,20 +51,21 @@ func test_fallback_when_png_missing() -> void:
 
 func test_disk_cache_written_then_read_back() -> void:
 	# A real generated PNG takes priority over the cache, so only exercise
-	# the cache path when none was dropped in.
+	# the cache path when none was dropped in. The runner points cache_dir at
+	# a scratch dir for the whole suite, so the real user:// cache is untouched.
 	if FileAccess.file_exists(Textures.DIR + "bark.png"):
 		return
-	var saved_dir: String = Textures.cache_dir
-	var saved_cache: Dictionary = Textures._cache.duplicate()
-	Textures.cache_dir = "user://test_texture_cache/"
 	_remove_cache_files()
 	Textures._cache.clear()
 	var first := Textures.bark()
 	check(first != null, "first access returns a texture")
 	var cached_path: String = Textures.cache_dir + "bark.png"
 	check(FileAccess.file_exists(cached_path), "first access must write the disk cache")
+	# The write is atomic: the PNG is renamed into place, nothing else remains.
+	for file in _cache_files():
+		check(not file.ends_with(".tmp"), "cache write left a temp file: " + file)
 	# Recolour the cached file: a cache hit has to serve these pixels.
-	var marker := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	var marker := Image.create(Textures.SIZE, Textures.SIZE, false, Image.FORMAT_RGBA8)
 	marker.fill(Color(1.0, 0.0, 0.0))
 	marker.save_png(cached_path)
 	Textures._cache.clear()
@@ -74,8 +75,53 @@ func test_disk_cache_written_then_read_back() -> void:
 		check_almost(second.get_image().get_pixel(0, 0).r, 1.0, 1e-6,
 				"second access must read the disk cache, not repaint")
 	_remove_cache_files()
-	Textures.cache_dir = saved_dir
-	Textures._cache = saved_cache
+
+
+func test_cache_ignores_wrong_size_png() -> void:
+	# A stale or hand-edited cache file of the wrong size must be ignored and
+	# repainted (then overwritten), never served as a broken texture.
+	_remove_cache_files()
+	DirAccess.make_dir_recursive_absolute(Textures.cache_dir)
+	var bad := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	bad.fill(Color(1.0, 0.0, 0.0))
+	check_eq(bad.save_png(Textures.cache_dir + "leaves.png"), OK, "fixture PNG saved")
+	Textures._cache.clear()
+	var texture := Textures.leaves()
+	check(texture != null, "leaves() falls back to painting")
+	if texture != null:
+		check_eq(texture.get_width(), Textures.SIZE, "wrong-size cache must not be served")
+		check_eq(texture.get_height(), Textures.SIZE, "wrong-size cache must not be served")
+	_remove_cache_files()
+
+
+func test_speckles_wrap_across_the_seam() -> void:
+	var image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	image.fill(Color.BLACK)
+	Textures._set_fleck(image, 3, 1, Color.RED)
+	check_eq(image.get_pixel(3, 1), Color.RED, "fleck on the right edge")
+	check_eq(image.get_pixel(0, 1), Color.RED, "fleck must continue on the left edge")
+	Textures._set_fleck(image, 2, 3, Color.RED)
+	check_eq(image.get_pixel(2, 3), Color.RED, "fleck on the bottom edge")
+	check_eq(image.get_pixel(2, 0), Color.RED, "fleck must continue on the top edge")
+
+
+func test_unknown_texture_name_is_loud() -> void:
+	# Unknown names get an obvious magenta placeholder, never a usable panel;
+	# the push_error it logs is expected in the harness output.
+	var texture := Textures.procedural_texture("no_such_texture")
+	check(texture != null, "unknown name still returns a placeholder texture")
+	if texture == null:
+		return
+	check_eq(texture.get_width(), Textures.SIZE, "placeholder width")
+	check_eq(texture.get_image().get_pixel(0, 0), Color.MAGENTA, "placeholder must be magenta")
+
+
+## File names in the test cache dir (empty when it does not exist).
+func _cache_files() -> Array:
+	var dir := DirAccess.open(Textures.cache_dir)
+	if dir == null:
+		return []
+	return dir.get_files()
 
 
 ## Deletes every file in the test cache dir (no-op when it does not exist).

@@ -2,6 +2,7 @@
 save.json
 
 # Godot
+/build
 godot/.godot/
 godot/build/
 godot/android/

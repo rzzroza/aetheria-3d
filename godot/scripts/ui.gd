@@ -49,9 +49,8 @@ const COLOR_VIGNETTE := Color(1.0, 0.16, 0.16, 0.35)
 ## the test compounds plate-over-scene and checks both white and black.
 const COLOR_HUD_BG := Color(0.02, 0.02, 0.05, 0.62)
 
-## Craft panel colors, matching ui.rs: dark overlay, light-green rows when
-## the recipe is craftable and grey rows when it is not.
-const COLOR_PANEL_BG := Color8(14, 14, 22)
+## Craft row colors, matching ui.rs: light-green rows when the recipe is
+## craftable and grey rows when it is not.
 const COLOR_CRAFT_OK := Color8(205, 240, 185)
 const COLOR_CRAFT_OFF := Color8(125, 125, 140)
 
@@ -309,18 +308,12 @@ class CraftPanel extends Control:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		visible = false
 
-		var bg: Control
-		var panel_texture := Textures.ui_panel()
-		if panel_texture != null:
-			var textured := TextureRect.new()
-			textured.texture = panel_texture
-			textured.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			textured.stretch_mode = TextureRect.STRETCH_TILE
-			bg = textured
-		else:
-			var flat := ColorRect.new()
-			flat.color = GameUI.COLOR_PANEL_BG
-			bg = flat
+		# Textures.ui_panel() always returns a texture (it paints a fallback
+		# when no PNG exists), so there is no flat-colour branch.
+		var bg := TextureRect.new()
+		bg.texture = Textures.ui_panel()
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_TILE
 		bg.name = "Background"
 		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
