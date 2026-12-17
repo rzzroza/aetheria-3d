@@ -190,3 +190,34 @@ Steps:
 3. CI writes `version.json` (version + APK artifact URL/run id) and uploads it as an artifact/release so the checker has something real to read.
 4. Tests: version comparison (older/equal/newer/garbage), offline timeout path, banner state machine - HTTP mocked.
 5. Full harness, commit.
+
+---
+
+## Task 50: TikTok live bridge
+
+**Owner directive:** "saya mau buat game ini untuk live tiktok" - approved 2026-12-17. The bot auto-plays (perfect 24/7 live content); viewers interact through comments/gifts. Gameplay stays fully offline-capable - only the comment feed needs internet.
+
+**Files:** Create `tools/tiktok_relay/relay.py`, `tools/tiktok_relay/README.md`, `godot/scripts/live_bridge.gd`, `godot/tests/live_bridge_test.gd`
+**Do NOT touch:** `main.gd`, `menu.gd`, `ui.gd`, gameplay scripts (wiring is Task 51)
+
+Steps:
+1. `relay.py`: connect to a TikTok live room by username (`TikTokLive` python lib), normalize events (comment, gift, like, follow, share, join) into JSON lines over a local WebSocket (default ws://127.0.0.1:8765), with `--mock` mode replaying scripted events so everything is testable without a live.
+2. `live_bridge.gd`: `WebSocketPeer` client (works on Android/desktop/web), auto-reconnect, bounded event queue, pure parser (JSON line -> event dict with kind/user/text/gift count), never blocks the frame, disabled by default.
+3. Tests: parser for every event kind, malformed lines ignored, queue cap drops oldest, reconnect backoff math - socket mocked.
+4. README: how to run during a live (PC runs relay, phone/PC runs the game), OBS capture setup.
+5. Full harness, commit.
+
+---
+
+## Task 51: Live interactions
+
+**Files:** Modify `godot/scripts/main.gd`, `godot/scripts/menu.gd`, `godot/scripts/ui.gd`, `godot/scripts/game.gd`, `godot/scripts/bot.gd`, `godot/tests/menu_test.gd`, `godot/tests/ui_test.gd`, `godot/tests/game_test.gd`
+**Do NOT touch:** `enemies.gd`, `fx.gd`
+
+Steps:
+1. Interaction map (config in `user://live.cfg`, sane defaults): comment commands (`!heal`, `!spawn`, `!speed`, `!vote A/B`), gift effects tiered (rose = kecil ... tier besar = boss spawn / buff besar), likes = kecil recharge.
+2. On-screen live widgets: viewer feed (nama + aksi), gift alert banner, top-supporter leaderboard, vote bar - all touch-free, 2 Hz refresh, capped lines.
+3. Anti-abuse: per-user cooldown, command rate limit, whitelist/blacklist, effect caps - the live chat is untrusted input.
+4. Menu: live toggle + relay URL field; saved in live.cfg. Web export preset for OBS browser-source overlay (transparent background option).
+5. Tests: command parsing + cooldowns, gift tiers, caps, widget text, menu persistence.
+6. Full harness, commit.
