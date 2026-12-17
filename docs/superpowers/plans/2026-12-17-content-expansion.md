@@ -233,3 +233,48 @@ Steps:
 1. Rewrite README.md (Indonesian) as the single complete guide: what the game is, fitur, kontrol, cara jalan (desktop + Android), cara build/export (APK via CI, iOS via CI, web), cara menjalankan test, struktur repo, aset & lisensi (CC0 credits), vault aset, setup TikTok live di HP (Termux relay) + OBS, update APK manual (tidak ada auto-update), troubleshooting umum, batasan yang diketahui (fps harus diukur di device, dll).
 2. Cross-link godot/docs/EXPORT.md, PROFILING.md, STORY.md; keep every command copy-pasteable and verified against the final repo state. State plainly that the 5-10 GB vault is a local library, NOT what ships: Play allows ~200 MB base APK and ~4 GB total with asset delivery, so the shipped game selects assets from the vault.
 3. Tech rule (owner critique): no "advanced" feature is added without a measured bottleneck - README lists what is used today and why, plus the measure-first checklist.
+
+---
+
+## Task 53: Robustness hardening (crash-proofing)
+
+**Owner directive:** anticipate every bug/error/failure that could wreck the game's reputation. Defenses already in place that this task extends: atomic save writes, versioned save migration with unknown-id tolerance, asset loaders with primitive fallback, texture cache validation, runner guards that turn SCRIPT ERROR into a test failure, untrusted live-chat input caps.
+
+**Files:** Modify `godot/scripts/save_system.gd`, `godot/scripts/game.gd`, `godot/scripts/bot.gd`, `godot/scripts/main.gd`, `godot/scripts/live_bridge.gd`, `godot/scripts/menu.gd`, `godot/tests/save_system_test.gd`, `godot/tests/game_test.gd`, `godot/tests/bot_test.gd`, `godot/tests/main_test.gd`
+**Create:** `godot/scripts/guard.gd`, `godot/tests/guard_test.gd`
+
+Steps:
+1. Save corruption recovery: keep `save.json.bak` (previous good save), verify JSON+required fields before accepting, fall back to backup, then to a fresh game - never crash on load, never silently lose both.
+2. `guard.gd` helpers for risky paths: safe float (NaN/inf clamp), safe int, safe JSON parse, safe file read; audit every place the game parses external data (save, settings.cfg, live.cfg, version.json, relay events) and route through them.
+3. NaN/overflow guards: positions, velocities, health, timers clamped to sane ranges each tick where they could poison the game (physics blows up = the #1 mobile crash source).
+4. Bot watchdog: detect a stuck bot (no progress for N seconds while alive, e.g. unreachable target) and force a re-path/re-target; detect a soft-locked world (bot dead-looping) and log a recoverable event.
+5. App lifecycle: pause on background + autosave (already), resume restores correctly, handle Android back button, rotation (landscape lock is fine but handle it), interrupted save mid-frame, low-memory hint (Godot ObjectDB warnings) - degrade gracefully (drop caches).
+6. Asset failures: corrupt PNG/JPG/GLTF/OGG must fall back, never abort the game; test with deliberately truncated files.
+7. Tests for every guard: corrupted save variants, NaN injection, stuck-bot scenario, truncated asset, malformed settings/live config.
+8. Full harness, 300-frame smoke, commit.
+
+---
+
+## Task 54: Fuzz and soak audit
+
+**Files:** Create `godot/tests/fuzz_test.gd`, `tools/soak.sh`; modify `godot/tests/run_tests.gd` only if needed to register the fuzz test.
+**Do NOT touch:** gameplay logic - this task finds issues, it fixes nothing; findings become Task 55.
+
+Steps:
+1. Fuzzers (seeded, deterministic): random save JSON mutations (truncate, shuffle bytes, huge strings, negative numbers, wrong types), random live events (garbage kinds, giant text, unicode, 100k gifts), random touch input sequences, random settings.cfg content. Assert: no crash, no unhandled error, state stays valid.
+2. Soak: run the game headless with the bot at 4x speed for simulated 24 in-game days (a few hours wall-clock at most - run in background), assert: no SCRIPT ERROR in output, memory does not grow unboundedly (ObjectDB count stable), save/reload every day round-trips, determinism across two runs with the same seed.
+3. Verify the harness turns any SCRIPT ERROR into failure (it does) - the fuzz test must fail first on any real crash found.
+4. Triage every finding into a report: .superpowers/sdd/2026-12-17-content-expansion/task-54-report.md with severity + repro.
+5. Commit the fuzz test + soak script (findings go to Task 55).
+
+---
+
+## Task 55: Fix every fuzz/soak finding
+
+**Files:** whichever files the Task 54 findings touch.
+**Do NOT touch:** files owned by other still-running tasks.
+
+Steps:
+1. Fix every finding from Task 54 (Critical/Important first, minors if cheap), each with a regression test.
+2. Re-run fuzz + soak to prove clean.
+3. Full harness, commit.
