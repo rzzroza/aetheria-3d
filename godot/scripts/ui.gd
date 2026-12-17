@@ -44,8 +44,10 @@ const COLOR_GATHER := Color8(160, 230, 120)
 const COLOR_TEXT := Color8(235, 235, 240)
 const COLOR_BANNER := Color8(255, 230, 120)
 const COLOR_VIGNETTE := Color(1.0, 0.16, 0.16, 0.35)
-## Semi-transparent backdrop behind the top-left HUD block.
-const COLOR_HUD_BG := Color(0.02, 0.02, 0.05, 0.42)
+## Semi-transparent backdrop behind the top-left HUD block. Alpha 0.62 keeps
+## COLOR_TEXT at WCAG AA (>= 4.5:1) even when the plate sits on white terrain:
+## the test compounds plate-over-scene and checks both white and black.
+const COLOR_HUD_BG := Color(0.02, 0.02, 0.05, 0.62)
 
 ## Craft panel colors, matching ui.rs: dark overlay, light-green rows when
 ## the recipe is craftable and grey rows when it is not.

@@ -104,6 +104,44 @@ func test_hud_has_a_semi_transparent_backdrop() -> void:
 	parent.free()
 
 
+## WCAG relative luminance of an sRGB color (alpha ignored).
+func _luminance(color: Color) -> float:
+	var channels := [color.r, color.g, color.b]
+	var linear := []
+	for c in channels:
+		linear.append(c / 12.92 if c <= 0.03928 else pow((c + 0.055) / 1.055, 2.4))
+	return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+## WCAG contrast ratio between two opaque colors.
+func _contrast(a: Color, b: Color) -> float:
+	var la := _luminance(a)
+	var lb := _luminance(b)
+	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
+
+
+## `fg` (with alpha) composited over the opaque `bg`, in sRGB.
+func _over(fg: Color, bg: Color) -> Color:
+	return Color(
+		fg.r * fg.a + bg.r * (1.0 - fg.a),
+		fg.g * fg.a + bg.g * (1.0 - fg.a),
+		fg.b * fg.a + bg.b * (1.0 - fg.a),
+		1.0)
+
+
+func test_hud_text_meets_wcag_aa_over_worst_case_scene() -> void:
+	# 18 px normal text is not "large" per WCAG, so AA needs 4.5:1. The HUD
+	# text sits on the semi-transparent plate, which can sit on any scene
+	# brightness - white and black are the worst cases.
+	var text := GameUI.COLOR_TEXT
+	var plate := GameUI.COLOR_HUD_BG
+	for pair in [["white", Color.WHITE], ["black", Color.BLACK]]:
+		var bg := _over(plate, pair[1])
+		var ratio := _contrast(text, bg)
+		check(ratio >= 4.5,
+			"HUD text over %s is %.2f:1, WCAG AA needs 4.5:1" % [pair[0], ratio])
+
+
 func test_craft_panel_scrolls_instead_of_overflowing() -> void:
 	for screen in [SCREEN_16_9, SCREEN_20_9]:
 		var built := _build(screen)
