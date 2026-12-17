@@ -1,8 +1,8 @@
 class_name Player
 extends Node3D
 ## Player avatar and movement math, ported 1:1 from src/player.rs.
-## This file currently holds the static math helpers only; the avatar
-## and per-frame simulation come in a later task.
+## This file currently holds the static math helpers and the survival
+## stats; the avatar and per-frame simulation come in a later task.
 
 ## Rust's f32::EPSILON, used by the move_dir dead zone.
 const F32_EPSILON := 1.1920929e-7
@@ -48,3 +48,42 @@ static func lerp_angle(a: float, b: float, t: float) -> float:
 	if d < -PI:
 		d += TAU
 	return a + d * t
+
+
+# ---------------------------------------------------------------------------
+# Survival stats
+# ---------------------------------------------------------------------------
+
+## Survival vitals: health, hunger and stamina (Rust: player::Stats).
+class Stats:
+	const MAX_HP := 100.0
+	const MAX_HUNGER := 100.0
+	const MAX_STAMINA := 100.0
+	## Hunger lost per second.
+	const HUNGER_DRAIN := 0.25
+	## HP lost per second while starving.
+	const STARVE_DAMAGE := 2.0
+	const STAMINA_DRAIN := 18.0
+	const STAMINA_REGEN := 12.0
+
+	var hp := MAX_HP
+	var max_hp := MAX_HP
+	var hunger := MAX_HUNGER
+	var stamina := MAX_STAMINA
+
+	## Applies damage, clamped so HP never goes below zero.
+	func damage(amount: float) -> void:
+		hp = maxf(hp - maxf(amount, 0.0), 0.0)
+
+	func is_dead() -> bool:
+		return hp <= 0.0
+
+	## Advances needs for one frame.
+	func update(dt: float, sprinting: bool) -> void:
+		hunger = maxf(hunger - HUNGER_DRAIN * dt, 0.0)
+		if hunger <= 0.0:
+			hp = maxf(hp - STARVE_DAMAGE * dt, 0.0)
+		if sprinting:
+			stamina = maxf(stamina - STAMINA_DRAIN * dt, 0.0)
+		else:
+			stamina = minf(stamina + STAMINA_REGEN * dt, MAX_STAMINA)
