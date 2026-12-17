@@ -1,0 +1,151 @@
+# Menjalankan, Test & Export Aetheria 3D (Godot)
+
+Panduan singkat untuk port mobile Aetheria 3D di `game3d/godot/`: cara menjalankan di
+lokal, menjalankan test headless, dan mengekspor ke Android / iOS. Versi desktop Rust
+ada di root `game3d/` dan tetap berjalan seperti biasa.
+
+## Ringkasan
+
+| Item | Nilai |
+|---|---|
+| Engine | Godot 4.7.2 stable (GDScript saja, tanpa C#/.NET) |
+| Nama aplikasi | Aetheria 3D |
+| Versi | 0.1.0 (version code / build 1) |
+| Package / bundle id | `com.rzzroza.aetheria3d` (Android dan iOS) |
+| Orientasi | Landscape |
+| Renderer | Mobile (VRAM compression ETC2/ASTC) |
+| Save | `user://save.json` (autosave tiap 30 detik + saat pause/keluar) |
+| Preset export | `Android` dan `iOS` di `godot/export_presets.cfg` |
+
+## Menjalankan di lokal
+
+```bash
+cd game3d
+godot --path godot
+```
+
+- Butuh Godot 4.7.2 dan layar (desktop atau VNC).
+- Di mesin dev ini binary Godot arm64 ada di `/root/.local/bin/godot` (Linux aarch64).
+- Game langsung dimainkan bot; pemain hanya mengatur kontrol meta (lihat di bawah).
+- Progress tersimpan di `user://save.json` (di Linux: `~/.local/share/godot/app_userdata/Aetheria 3D/save.json`).
+
+## Menjalankan test
+
+```bash
+cd game3d
+godot --headless --path godot -s res://tests/run_tests.gd
+```
+
+Test runner memuat semua `godot/tests/*_test.gd`, mencetak `PASS` per test dan keluar
+dengan kode non-zero bila ada yang gagal (dipakai sebagai gate CI). Baris terakhir harus
+`N tests, 0 failed`. Durasi ±3 menit karena `bot_sim_test` memainkan 10 menit waktu game
+pada beberapa seed.
+
+Pemeriksaan tambahan yang murah:
+
+```bash
+godot --headless --path godot --import          # scan & import resource, lalu keluar
+godot --headless --path godot --quit-after 300  # smoke: jalan 300 frame tanpa error
+```
+
+## Export Android
+
+CI: `.github/workflows/android.yml` (workflow `build-android`) jalan di setiap push dan
+`workflow_dispatch`. Isinya: test headless, lalu export APK. Unduh artifact `apk`
+(berisi `build/aetheria3d.apk`) dari halaman run GitHub Actions.
+
+Export lokal butuh Android SDK (`platform-tools`, `build-tools;35.0.0`,
+`platforms;android-35`), JDK 17, dan Godot export templates untuk Android:
+
+```bash
+cd game3d/godot
+mkdir -p ../build
+godot --headless --export-debug "Android" ../build/aetheria3d.apk
+```
+
+Preset Android hanya membangun `arm64-v8a`. `--export-debug` menghasilkan APK debug
+yang bisa langsung dipasang; untuk rilis pakai `--export-release` dengan keystore
+sendiri (kredensial tidak disimpan di repo).
+
+## Export iOS
+
+iOS hanya bisa di-build dari **macOS + Xcode**: Godot mengekspor project Xcode, lalu
+Xcode yang menandatangani dan membungkusnya menjadi `.ipa`. Preset `iOS` sudah
+disiapkan di `godot/export_presets.cfg` dengan parameter yang sama dengan Android:
+
+- `application/app_store_team_id=""` - placeholder; isi dengan Team ID 10 karakter
+  dari akun Apple Developer.
+- `application/bundle_identifier="com.rzzroza.aetheria3d"`.
+- `application/short_version="0.1.0"`, `application/version="1"`.
+- `application/min_ios_version="14.0"` (renderer Metal butuh iOS 14+).
+- `architectures/arm64=true`, `exclude_filter="tests/*"`.
+
+Langkah di Mac:
+
+1. Install Godot 4.7.2 + export templates (termasuk `ios.zip`), Xcode, dan Command
+   Line Tools.
+2. Isi Team ID dan (bila perlu) provisioning profile di preset iOS - lewat editor
+   (Project > Export) atau langsung di `export_presets.cfg`.
+3. Export:
+
+```bash
+cd game3d/godot
+mkdir -p ../build
+godot --headless --export-release "iOS" ../build/aetheria3d.ipa
+```
+
+Alternatif: set `application/export_project_only=true` untuk hanya menghasilkan
+project Xcode, lalu buka di Xcode untuk mengatur signing dan arsip manual.
+
+Belum ada build iOS di CI karena butuh runner macOS (dan Xcode).
+
+## Kontrol meta
+
+Yang bisa dilakukan pemain hanya mengatur meta - bot yang memainkan game:
+
+| Kontrol | Aksi |
+|---|---|
+| Jeda / Lanjut (Esc) | pause / resume simulasi; UI tetap responsif saat pause |
+| 1× / 2× / 4× (F) | kecepatan simulasi (waktu game), UI dan kamera tetap real-time |
+| Suara / Bisu (M) | mute / unmute bus Master |
+| Drag layar (atau klik kanan + geser mouse) | orbit kamera; pitch dibatasi; kamera kembali ke belakang player setelah 4 detik tanpa drag |
+
+- Safe area (notch / gesture bar) diterapkan ke HUD dan tombol meta.
+- Saat aplikasi ke background atau ditutup: game menyimpan lalu pause; kembali ke
+  foreground melanjutkan, kecuali pemain sendiri yang menekan Jeda.
+- Shortcut keyboard (Esc / F / M) hanya untuk development desktop; tombolnya tetap
+  bisa ditekan di layar sentuh.
+
+## Bot
+
+Bot memainkan seluruh loop survival-crafting secara otomatis. Tiap 0,2 detik ia memilih
+satu aksi dengan prioritas (dari `scripts/bot.gd`):
+
+1. Tumbang -> bangkit (respawn).
+2. HP kritis -> makan makanan terbaik, atau lari bila tidak punya makanan.
+3. Lapar dan punya makanan -> makan cepat.
+4. Malam dan ada musuh dekat -> kejar dan serang; kabur bila nyaris mati tanpa makanan.
+5. Bisa craft upgrade berikutnya atau target quest -> craft.
+6. Butuh bangunan (campfire, workbench, kasur gulung) -> tempatkan.
+7. Ada resource dalam 40 m -> dekati dan gathering.
+8. Malam, HP rendah, kasur gulung sudah ada -> tidur.
+9. Selain itu -> jelajah ke waypoint acak.
+
+Bot bergerak dengan steering ke target, sprint saat mengejar musuh, dan punya anti-stuck:
+setelah 1 detik tidak bergerak, ia menyamping ±60 derajat selama 0,5 detik. Bot tidak
+menyentuh state game langsung: ia menghasilkan `IntentFrame` yang dieksekusi `game.gd`
+lewat jalur yang sama dengan aksi UI (mis. tombol craft).
+
+## Struktur
+
+```text
+godot/
+├── project.godot        # konfigurasi project (resolusi 1280x720, landscape, mobile)
+├── export_presets.cfg   # preset Android dan iOS
+├── icon.svg             # satu-satunya file aset (ikon aplikasi)
+├── scenes/main.tscn     # scene utama: kamera + layer UI
+├── scripts/             # game (simulasi), world, player, inventory, enemies, progression,
+│                        # save, fx, sound, ui, bot, main
+├── tests/               # test runner headless + suite per sistem
+└── docs/EXPORT.md       # dokumen ini
+```

@@ -90,3 +90,11 @@ AETHERIA_SMOKE=1 xvfb-run -a cargo run       # jalan 6 detik lalu keluar
 - Musuh hanya satu tipe (Shade) dengan AI kejar-serang sederhana.
 - Tidak ada crafting grid, chest, atau multiplayer.
 - Terrain tanpa air; dunia berbatas kotak 160×160 m.
+
+## Versi Mobile (Godot)
+
+Port HP (Android, iOS siap) ada di `godot/`: Godot 4.7.2 + GDScript, dengan bot yang
+memainkan seluruh loop survival-crafting secara otomatis. APK dihasilkan CI
+(`.github/workflows/android.yml`, artifact `apk`). Cara menjalankan, test, dan export
+Android/iOS ada di `godot/docs/EXPORT.md`.
+
