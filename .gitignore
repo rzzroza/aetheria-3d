@@ -1,2 +1,9 @@
 /target
 save.json
+
+# Godot
+godot/.godot/
+godot/build/
+godot/android/
+*.apk
+*.aab
