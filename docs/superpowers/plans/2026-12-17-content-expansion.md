@@ -174,3 +174,19 @@ Steps:
 5. Save compatibility: absolute positions stay floats - old saves must load unchanged.
 6. Tests: determinism per seed, resource counts scale, chunk streaming keeps node count capped, old save loads, minimap projection at the new scale.
 7. `godot --headless --import`, full harness, commit.
+
+---
+
+## Task 49: In-game update checker
+
+**Owner question:** "apa game ini auto update setelah di push git?" - answer: no, an installed APK never updates itself from a git push. This task makes the game TELL the player when a newer build exists.
+
+**Files:** Create `godot/scripts/update_check.gd`, `godot/tests/update_check_test.gd`; modify `godot/scripts/main.gd`, `godot/scripts/menu.gd`, `godot/tests/main_test.gd`, `godot/tests/menu_test.gd`, `godot/project.godot` (version string), `.github/workflows/android.yml` (publish version.json with the artifact)
+**Do NOT touch:** gameplay logic files
+
+Steps:
+1. `update_check.gd`: fetch a small `version.json` (repo raw URL or GitHub releases API) over HTTPRequest with a short timeout, compare semver against `Application/config/version`; never block the game, fail silently offline.
+2. Menu banner when newer: "Versi baru tersedia" + button opening the download URL via `OS.shell_open` (Android intent). Explain in-app that install needs the user's confirmation (no silent update on Android).
+3. CI writes `version.json` (version + APK artifact URL/run id) and uploads it as an artifact/release so the checker has something real to read.
+4. Tests: version comparison (older/equal/newer/garbage), offline timeout path, banner state machine - HTTP mocked.
+5. Full harness, commit.
