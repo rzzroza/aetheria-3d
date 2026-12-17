@@ -1,6 +1,7 @@
 extends TestCase
-## Bot core tests (Task 23): the IntentFrame defaults, the pure priority
-## picker over synthetic snapshots and the 0.2 s decision cadence.
+## Bot tests: the IntentFrame defaults, the pure priority picker over
+## synthetic snapshots, the 0.2 s decision cadence (Task 23) and
+## gather/explore steering with the anti-stuck sidestep (Task 24).
 ## bot.gd is loaded dynamically so its absence fails these checks instead
 ## of breaking the whole runner (the same pattern as main_test.gd).
 
@@ -210,3 +211,173 @@ func test_edge_intent_fires_once_per_decision() -> void:
 	var held = bot.decide(s, 1.0 / 60.0)
 	check_eq(held.eat, -1, "the eat edge is not repeated before the next decision")
 	check_eq(held.move, Vector2.ZERO, "no movement while eating")
+
+
+# ---------------------------------------------------------------------------
+# Task 24: gather/explore + anti-stuck
+# ---------------------------------------------------------------------------
+
+
+## A snapshot with the bot at `bot_pos` and a tree at `resource_pos`.
+func _resource_snap(bot_pos: Vector3, resource_pos: Vector3) -> Dictionary:
+	return _snap({"pos": bot_pos, "nearest_resource": {
+		"index": 0, "pos": resource_pos, "kind": World.ResourceKind.TREE}})
+
+
+func test_gather_walks_then_interacts_in_range() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_gather"):
+		check(false, "bot must expose act_gather(s, frame)")
+		return
+	var frame = bot.decide(_resource_snap(Vector3.ZERO, Vector3(0.0, 0.0, 8.0)), 0.2)
+	check(frame.move.y > 0.9, "walks toward the resource")
+	check_eq(frame.interact, false, "no interact from 8 m away")
+	frame = bot.decide(_resource_snap(Vector3(0.0, 0.0, 6.0), Vector3(0.0, 0.0, 8.0)), 0.2)
+	check_eq(frame.interact, true, "holds interact within 2.6 m")
+	check_eq(frame.move, Vector2.ZERO, "stands still while gathering")
+
+
+func test_steer_toward_normalizes_world_direction() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("steer_toward"):
+		check(false, "bot must expose steer_toward(target, s, frame)")
+		return
+	var frame = bot.IntentFrame.new()
+	bot.steer_toward(Vector3(3.0, 0.0, 4.0), _snap(), frame)
+	check_almost(frame.move.x, 0.6, 0.001, "x component of the unit direction")
+	check_almost(frame.move.y, 0.8, 0.001, "y component is world z")
+	frame = bot.IntentFrame.new()
+	bot.steer_toward(Vector3.ZERO, _snap(), frame)
+	check_eq(frame.move, Vector2.ZERO, "no move when the target is reached")
+
+
+func test_explore_picks_and_replaces_waypoints() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_explore"):
+		check(false, "bot must expose act_explore(s, frame)")
+		return
+	bot.rng = GameRng.new_seeded(1234)
+	var s := _snap()
+	var frame = bot.IntentFrame.new()
+	bot.act_explore(s, frame)
+	var first: Vector3 = bot.waypoint
+	check(first != Vector3.ZERO, "a fresh explore picks a real waypoint, not ZERO")
+	check(frame.move.length() > 0.9, "steers toward the waypoint")
+	check(frame.move.distance_to(Vector2(first.x, first.z).normalized()) < 0.01,
+			"move points at the waypoint")
+	s["pos"] = first
+	bot.act_explore(s, frame)
+	check(bot.waypoint != first, "a reached waypoint is replaced")
+
+
+func test_explore_waypoints_stay_inside_the_world() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_explore"):
+		check(false, "bot must expose act_explore(s, frame)")
+		return
+	bot.rng = GameRng.new_seeded(99)
+	var s := _snap()
+	var frame = bot.IntentFrame.new()
+	var inside := true
+	var limit := World.WORLD_HALF - 2.0
+	for i in 100:
+		bot.act_explore(s, frame)
+		inside = inside and absf(bot.waypoint.x) <= limit and absf(bot.waypoint.z) <= limit
+		s["pos"] = bot.waypoint
+	check(inside, "waypoints always stay inside the ±78 m world")
+
+
+func test_stuck_detector_fires_after_one_second_still() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("detect_stuck"):
+		check(false, "bot must expose detect_stuck(s, dt)")
+		return
+	var s := _snap()
+	var fired := false
+	for i in 9:
+		fired = fired or bot.detect_stuck(s, 0.1)
+	check_eq(fired, false, "not stuck before a full second without motion")
+	check_eq(bot.detect_stuck(s, 0.1), true, "stuck after 1 s without moving")
+
+
+func test_stuck_detector_resets_when_moving() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("detect_stuck"):
+		check(false, "bot must expose detect_stuck(s, dt)")
+		return
+	var still := _snap()
+	var fired := false
+	for i in 4:
+		fired = fired or bot.detect_stuck(still, 0.2)
+	check_eq(fired, false, "0.8 s still is not stuck")
+	var moved := _snap({"pos": Vector3(5.0, 0.0, 5.0)})
+	bot.detect_stuck(moved, 0.2)
+	for i in 4:
+		fired = fired or bot.detect_stuck(moved, 0.2)
+	check_eq(fired, false, "moving restarts the 1 s window")
+
+
+func test_anti_stuck_sidesteps_then_resumes() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_explore") or not bot.has_method("detect_stuck"):
+		check(false, "bot must expose act_explore and detect_stuck")
+		return
+	bot.rng = GameRng.new_seeded(4242)
+	var s := _snap()
+	var direct: Vector2 = bot.decide(s, 0.2).move
+	check(direct.length() > 0.9, "explore starts moving")
+	var t := 0.2
+	var mid := direct
+	while t < 1.2:
+		mid = bot.decide(s, 0.1).move
+		t += 0.1
+	check_almost(absf(rad_to_deg(mid.angle_to(direct))), 60.0, 1.0,
+			"sidesteps 60° after being stuck for 1 s")
+	var after := mid
+	while t < 1.6:
+		after = bot.decide(s, 0.1).move
+		t += 0.1
+	check(after.distance_to(direct) < 0.01, "resumes direct steering after the 0.5 s sidestep")
+
+
+func test_standing_still_cancels_the_sidestep() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_explore") or not bot.has_method("detect_stuck"):
+		check(false, "bot must expose act_explore and detect_stuck")
+		return
+	bot.rng = GameRng.new_seeded(4242)
+	var s := _snap()
+	var direct: Vector2 = bot.decide(s, 0.2).move
+	var t := 0.2
+	while t < 1.2:
+		bot.decide(s, 0.1)
+		t += 0.1
+	# The bot reaches a resource and stops: standing still is not stuck.
+	var gather := _resource_snap(Vector3.ZERO, Vector3(0.0, 0.0, 2.0))
+	check_eq(bot.decide(gather, 0.2).interact, true, "gathers while standing")
+	var resumed = bot.decide(s, 0.2)
+	check(resumed.move.distance_to(direct) < 0.01, "no stale sidestep after standing still")

@@ -7,9 +7,9 @@ extends RefCounted
 ##
 ## There is no Rust original (the desktop game had no bot); the priority list
 ## comes from the spec's "Bot (priority picker)" section. This is the core:
-## the priority picker and the frame plumbing. Movement toward each action's
-## target is here; gather/explore + anti-stuck (Task 24), combat/survival/sleep
-## (Task 25) and crafting/placement (Task 26) build on it.
+## the priority picker, the frame plumbing, movement steering, gather/explore
+## and the anti-stuck sidestep. Combat/survival/sleep (Task 25) and
+## crafting/placement (Task 26) build on it.
 
 ## One frame of bot intent. `move` is world-space on the XZ plane (x is world
 ## X, y is world Z, length <= 1) and held; `face_yaw` overrides the player's
@@ -45,8 +45,20 @@ const FLEE_HP_FRAC := 0.25
 const LOW_HUNGER := 35.0
 ## Rule 7: only walk to a resource when it is at most this far.
 const GATHER_RANGE := 40.0
+## Within this flat distance Game lets the bot gather, so it holds interact.
+const INTERACT_RANGE := 2.6
 ## Rule 8: sleep below this fraction of max HP at night.
 const SLEEP_HP_FRAC := 0.35
+## An explore waypoint is replaced once the bot is this close to it.
+const WAYPOINT_REACHED := 1.5
+## Anti-stuck: after this long without a position change while moving, sidestep.
+const STUCK_TIME := 1.0
+## How long a tangential sidestep lasts before direct steering resumes.
+const SIDESTEP_TIME := 0.5
+## Sidestep angle off the intended direction (the spec's ±60°).
+const SIDESTEP_ANGLE := 60.0
+## A position change below this is treated as no movement at all (meters).
+const STUCK_EPSILON := 0.05
 ## Rule 5: the upgrade order (tools first, then stations, consumables,
 ## builds and finally the comfort items).
 const UPGRADE_ORDER: Array[int] = [
@@ -56,16 +68,32 @@ const UPGRADE_ORDER: Array[int] = [
 	Inventory.ItemId.BEDROLL, Inventory.ItemId.WALL, Inventory.ItemId.FLOOR,
 ]
 
-## Current action and the state the anti-stuck logic (Task 24) keeps.
+## Current action and how long it still holds before the next re-evaluation.
 var action := Action.IDLE
 var decision_timer := 0.0
+
+## Anti-stuck bookkeeping: time spent moving without changing position, the
+## position the current attempt started from, and the remaining tangential
+## sidestep (with its alternating sign).
 var stuck_timer := 0.0
 var last_pos := Vector3.ZERO
+var sidestep_timer := 0.0
+var sidestep_sign := 1.0
+
+## Explore state: the current waypoint and the RNG that picks the next ones.
+## The RNG is seeded from the clock (waypoints need no determinism); tests
+## replace it with a fixed seed.
 var waypoint := Vector3.ZERO
+var rng: GameRng
+var _has_waypoint := false
 
 ## Whether the current action was picked on this call: edge intents (eat,
 ## craft, ...) must be emitted once per decision, not on every held frame.
 var _fresh_decision := false
+
+
+func _init() -> void:
+	rng = GameRng.new_seeded(int(Time.get_unix_time_from_system() * 1000.0))
 
 
 ## Builds this frame's intent: re-runs priority_choice when the decision
@@ -79,7 +107,7 @@ func decide(snapshot: Dictionary, dt: float) -> IntentFrame:
 		action = priority_choice(snapshot)
 		_fresh_decision = true
 	var frame := IntentFrame.new()
-	_fill_frame(snapshot, frame)
+	_fill_frame(snapshot, frame, dt)
 	return frame
 
 
@@ -130,10 +158,9 @@ func priority_choice(s: Dictionary) -> int:
 # ---------------------------------------------------------------------------
 
 
-## Writes the frame for `action`: movement toward the action's target and the
-## edge intents that are already decided at this level.
-func _fill_frame(s: Dictionary, frame: IntentFrame) -> void:
-	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+## Writes the frame for `action`: movement toward the action's target, the
+## edge intents already decided at this level, and the anti-stuck correction.
+func _fill_frame(s: Dictionary, frame: IntentFrame, dt: float) -> void:
 	match action:
 		Action.RESPAWN:
 			frame.respawn = true
@@ -143,17 +170,94 @@ func _fill_frame(s: Dictionary, frame: IntentFrame) -> void:
 		Action.FIGHT:
 			var enemy_pos: Variant = _nearest_enemy_pos(s)
 			if enemy_pos != null:
-				_steer_toward(enemy_pos, pos, frame)
+				steer_toward(enemy_pos, s, frame)
 		Action.FLEE:
 			var enemy_pos: Variant = _nearest_enemy_pos(s)
 			if enemy_pos != null:
-				_steer_away(enemy_pos, pos, frame)
+				_steer_away(enemy_pos, s, frame)
 		Action.GATHER:
-			var nearest: Dictionary = s.get("nearest_resource", {})
-			if not nearest.is_empty():
-				_steer_toward(nearest["pos"], pos, frame)
+			act_gather(s, frame)
 		Action.EXPLORE:
-			_steer_toward(waypoint, pos, frame)
+			act_explore(s, frame)
+	_apply_anti_stuck(s, frame, dt)
+
+
+## GATHER: walk to the nearest resource and hold interact once inside the
+## range Game gathers from (2.6 m).
+func act_gather(s: Dictionary, frame: IntentFrame) -> void:
+	var nearest: Dictionary = s.get("nearest_resource", {})
+	if nearest.is_empty():
+		return
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	if _flat_distance(pos, nearest["pos"]) <= INTERACT_RANGE:
+		frame.interact = true
+	else:
+		steer_toward(nearest["pos"], s, frame)
+
+
+## EXPLORE: walk to a random waypoint inside the world, replacing it on
+## arrival. The first call always picks one, so the bot never steers at the
+## origin by default.
+func act_explore(s: Dictionary, frame: IntentFrame) -> void:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	if not _has_waypoint or _flat_distance(pos, waypoint) <= WAYPOINT_REACHED:
+		waypoint = _pick_waypoint()
+		_has_waypoint = true
+	steer_toward(waypoint, s, frame)
+
+
+## Points `frame.move` at `target` (world XZ, unit length); zero when the
+## target is already reached.
+func steer_toward(target: Vector3, s: Dictionary, frame: IntentFrame) -> void:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	var flat := Vector2(target.x - pos.x, target.z - pos.z)
+	if flat.length_squared() > 1e-4:
+		frame.move = flat.normalized()
+
+
+## Anti-stuck bookkeeping: true when the bot has been trying to move for
+## STUCK_TIME without its position changing. That starts a SIDESTEP_TIME
+## tangential detour; the return value marks the triggering frame.
+func detect_stuck(s: Dictionary, dt: float) -> bool:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	if sidestep_timer > 0.0:
+		# Already handling it: count the sidestep down, start a fresh window after.
+		sidestep_timer = 0.0 if sidestep_timer <= dt else sidestep_timer - dt
+		last_pos = pos
+		return false
+	if _flat_distance(pos, last_pos) > STUCK_EPSILON:
+		last_pos = pos
+		stuck_timer = 0.0
+		return false
+	stuck_timer += dt
+	# dt sums carry float error (10 x 0.1 s is 0.999...), so compare with slack.
+	if stuck_timer < STUCK_TIME - 1e-6:
+		return false
+	stuck_timer = 0.0
+	sidestep_timer = SIDESTEP_TIME
+	sidestep_sign = -sidestep_sign
+	return true
+
+
+## A random waypoint on the XZ plane, 2 m inside the world edge.
+func _pick_waypoint() -> Vector3:
+	var limit := World.WORLD_HALF - 2.0
+	return Vector3(rng.range_f32(-limit, limit), 0.0, rng.range_f32(-limit, limit))
+
+
+## Runs the stuck detector while the bot is trying to move and rotates the
+## move vector by the sidestep angle while a sidestep is active. A zero move
+## (gathering, eating, ...) resets the detector and any sidestep, so standing
+## still is never treated as stuck.
+func _apply_anti_stuck(s: Dictionary, frame: IntentFrame, dt: float) -> void:
+	if frame.move.length_squared() <= 1e-6:
+		stuck_timer = 0.0
+		sidestep_timer = 0.0
+		last_pos = s.get("pos", Vector3.ZERO)
+		return
+	detect_stuck(s, dt)
+	if sidestep_timer > 0.0:
+		frame.move = frame.move.rotated(deg_to_rad(SIDESTEP_ANGLE) * sidestep_sign)
 
 
 ## EAT: at critical HP eat the best healing food (stew before berries),
@@ -171,17 +275,10 @@ func _fill_eat(s: Dictionary, frame: IntentFrame) -> void:
 		frame.quick_eat = true
 
 
-## Points `frame.move` at `target` (world XZ, normalized); zero when the
-## target is already reached.
-func _steer_toward(target: Vector3, pos: Vector3, frame: IntentFrame) -> void:
-	var flat := Vector2(target.x - pos.x, target.z - pos.z)
-	if flat.length_squared() > 1e-4:
-		frame.move = flat.normalized()
-
-
 ## Points `frame.move` straight away from `target`.
-func _steer_away(target: Vector3, pos: Vector3, frame: IntentFrame) -> void:
-	_steer_toward(pos + (pos - target), pos, frame)
+func _steer_away(target: Vector3, s: Dictionary, frame: IntentFrame) -> void:
+	var pos: Vector3 = s.get("pos", Vector3.ZERO)
+	steer_toward(pos + (pos - target), s, frame)
 
 
 # ---------------------------------------------------------------------------
