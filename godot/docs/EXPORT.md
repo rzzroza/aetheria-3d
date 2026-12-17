@@ -149,3 +149,33 @@ godot/
 ├── tests/               # test runner headless + suite per sistem
 └── docs/EXPORT.md       # dokumen ini
 ```
+
+## Ukuran & performa
+
+Diukur 2026-12-17 di mesin dev (aarch64 Linux). Angka fps lokal memakai rasterizer
+software, jadi bukan acuan HP; fps nyata harus diukur di device.
+
+| Item | Nilai |
+|---|---|
+| Ukuran project `godot/` (tanpa `.godot/` dan `build/`) | 378 KB (700 KB di disk) |
+| Import cache `godot/.godot/` (di-ignore) | 11 KB |
+| Aset committed | `icon.svg` 367 B + placeholder README (tidak ada PNG/GLB) |
+| APK CI terakhir (sebelum art pass) | 28,4 MB (28.396.188 byte) |
+| - isi project di dalam APK (`assets/`) | 95 KB |
+| - library native Godot arm64 (uncompressed) | 74 MB (2 file) |
+
+- Budget ukuran aplikasi 5 GB: APK 28,4 MB sekitar 0,6% budget, source project di
+  bawah 1 MB. Masih sangat jauh di bawah batas.
+- Working tree repo sekitar 6,5 GB hampir seluruhnya `target/` (cache build Rust,
+  di-ignore) - bukan bagian aplikasi Godot yang dikirim.
+- Cache `user://` tidak tumbuh tanpa batas: `texture_cache/v1/` maksimal 5 PNG
+  512x512 (755 KB total: `ui_panel` 84 KB, `leaves` 146 KB, `bark` 153 KB,
+  `terrain_grass` 171 KB, `rock` 180 KB); nama file tetap dan ditimpa, versi
+  direktori bisa di-bump bila painter berubah. `shader_cache/` sekitar 4 MB
+  dikelola engine.
+- Performa lokal di Xvfb 1280x720 (Vulkan lavapipe, software): 1,4 fps,
+  640 draw call, 257.924 primitive, 848 object. Target 60 fps di HP mid-range
+  (Mobile renderer), jadi angka fps final wajib diukur di device.
+- Test: `260 tests, 0 failed`; smoke 300 frame (`--quit-after 300`) tanpa error.
+- APK final setelah art pass: menunggu run GitHub Actions pada push; workflow
+  `build-android` harus hijau dan artifact `apk` berisi `build/aetheria3d.apk`.
