@@ -497,3 +497,181 @@ func test_standing_still_cancels_the_sidestep() -> void:
 	check_eq(bot.decide(gather, 0.2).interact, true, "gathers while standing")
 	var resumed = bot.decide(s, 0.2)
 	check(resumed.move.distance_to(direct) < 0.01, "no stale sidestep after standing still")
+
+
+# ---------------------------------------------------------------------------
+# Task 26: crafting and placement
+# ---------------------------------------------------------------------------
+
+
+## An inventory holding one of every item in `items`, plus the
+## [[id, count], ...] `materials`.
+func _with_items(items: Array, materials: Array = []) -> Inventory:
+	var inv := Inventory.new()
+	for item in items:
+		inv.add(item, 1)
+	for entry in materials:
+		inv.add(entry[0], entry[1])
+	return inv
+
+
+## Everything before the spear owned plus spear materials and a carried
+## workbench: the spear is the only waiting upgrade.
+func _spear_ready_inv() -> Inventory:
+	return _with_items([
+		Inventory.ItemId.AXE, Inventory.ItemId.PICKAXE, Inventory.ItemId.SWORD,
+		Inventory.ItemId.CAMPFIRE, Inventory.ItemId.WORKBENCH,
+		Inventory.ItemId.WALL, Inventory.ItemId.FLOOR,
+	], [[Inventory.ItemId.WOOD, 4], [Inventory.ItemId.STONE, 2], [Inventory.ItemId.ESSENCE, 1]])
+
+
+func test_craft_targets_the_first_missing_upgrade() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_craft"):
+		check(false, "bot must expose act_craft(s, frame)")
+		return
+	# 3 wood: the axe, the first upgrade in the priority order.
+	var s := _snap({"inventory": _with_item(Inventory.ItemId.WOOD, 3)})
+	check_eq(bot.priority_choice(s), bot.Action.CRAFT, "materials for an axe -> CRAFT")
+	check_eq(bot.decide(s, 0.2).craft, Inventory.ItemId.AXE, "crafts the axe")
+	# The axe owned: the same materials plus stone target the pickaxe.
+	var inv := _with_item(Inventory.ItemId.AXE)
+	inv.add(Inventory.ItemId.WOOD, 3)
+	inv.add(Inventory.ItemId.STONE, 2)
+	s = _snap({"inventory": inv})
+	check_eq(bot.priority_choice(s), bot.Action.CRAFT, "still something to craft")
+	check_eq(bot.decide(s, 0.2).craft, Inventory.ItemId.PICKAXE,
+			"the axe is owned, the pickaxe is next")
+
+
+func test_craft_edge_fires_once_per_decision() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_craft"):
+		check(false, "bot must expose act_craft(s, frame)")
+		return
+	var s := _snap({"inventory": _with_item(Inventory.ItemId.WOOD, 3)})
+	check_eq(bot.decide(s, 0.2).craft, Inventory.ItemId.AXE, "the decision frame crafts")
+	check_eq(bot.decide(s, 1.0 / 60.0).craft, -1, "the craft edge is not repeated")
+	check_eq(bot.decide(s, 1.0 / 60.0).craft, -1, "still held inside the interval")
+	check_eq(bot.decide(s, 0.2).craft, Inventory.ItemId.AXE, "a new decision re-emits it")
+
+
+func test_station_recipe_waits_for_its_station() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_place") or not bot.has_method("act_craft"):
+		check(false, "bot must expose act_place(s, frame) and act_craft(s, frame)")
+		return
+	var inv := _spear_ready_inv()
+	var s := _snap({"inventory": inv})
+	check_eq(bot.priority_choice(s), bot.Action.PLACE,
+			"no bench nearby -> place the carried one before the spear")
+	var frame = bot.decide(s, 0.2)
+	check_eq(frame.place, Inventory.ItemId.WORKBENCH, "places the workbench")
+	check_eq(frame.craft, -1, "the spear is not crafted without a workbench")
+	check_eq(bot.decide(s, 1.0 / 60.0).place, -1, "the place edge is not repeated")
+	# With the bench in reach the spear becomes the craft target.
+	s = _snap({"inventory": inv, "near_workbench": true})
+	check_eq(bot.priority_choice(s), bot.Action.CRAFT, "near the bench -> CRAFT")
+	check_eq(bot.decide(s, 0.2).craft, Inventory.ItemId.SPEAR, "crafts the spear")
+	# A spear already owned is not a reason to place the bench.
+	inv.add(Inventory.ItemId.SPEAR, 1)
+	s = _snap({"inventory": inv})
+	check_eq(bot.decide(s, 0.2).place, -1, "no workbench for an owned spear")
+
+
+func test_workbench_placed_only_for_a_waiting_recipe() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_place"):
+		check(false, "bot must expose act_place(s, frame)")
+		return
+	# A carried workbench with no station recipe waiting: keep walking.
+	var s := _snap({"inventory": _with_item(Inventory.ItemId.WORKBENCH)})
+	check_eq(bot.priority_choice(s), bot.Action.EXPLORE, "no waiting recipe -> no placement")
+	check_eq(bot.decide(s, 0.2).place, -1, "nothing to place")
+	# Even with a waiting recipe, a workbench in reach is not duplicated.
+	s = _snap({"inventory": _spear_ready_inv(), "near_workbench": true})
+	check_eq(bot.decide(s, 0.2).place, -1, "no duplicate workbench next to one")
+
+
+func test_campfire_placement_at_night() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_place"):
+		check(false, "bot must expose act_place(s, frame)")
+		return
+	var s := _snap({"night": true, "inventory": _with_item(Inventory.ItemId.CAMPFIRE)})
+	check_eq(bot.priority_choice(s), bot.Action.PLACE, "night without a fire -> PLACE")
+	check_eq(bot.decide(s, 0.2).place, Inventory.ItemId.CAMPFIRE, "places the campfire")
+	check_eq(bot.decide(s, 1.0 / 60.0).place, -1, "the place edge is not repeated")
+	# Beside an existing fire, or with none carried, nothing is placed.
+	s = _snap({"night": true, "near_campfire": true,
+			"inventory": _with_item(Inventory.ItemId.CAMPFIRE)})
+	check_eq(bot.decide(s, 0.2).place, -1, "no duplicate campfire")
+	s = _snap({"night": true})
+	check_eq(bot.decide(s, 0.2).place, -1, "nothing carried, nothing placed")
+
+
+func test_campfire_placement_for_a_campfire_recipe() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_place") or not bot.has_method("act_craft"):
+		check(false, "bot must expose act_place(s, frame) and act_craft(s, frame)")
+		return
+	# Daytime, 3 berries and a carried fire: the stew is gated on the fire.
+	var inv := _with_item(Inventory.ItemId.CAMPFIRE)
+	inv.add(Inventory.ItemId.BERRY, 3)
+	var s := _snap({"inventory": inv})
+	check_eq(bot.priority_choice(s), bot.Action.PLACE, "the stew needs a campfire -> PLACE")
+	check_eq(bot.decide(s, 0.2).place, Inventory.ItemId.CAMPFIRE, "places it for the stew")
+	# With the fire in reach the stew is crafted instead.
+	s = _snap({"inventory": inv, "near_campfire": true})
+	check_eq(bot.priority_choice(s), bot.Action.CRAFT, "near the fire -> CRAFT")
+	check_eq(bot.decide(s, 0.2).craft, Inventory.ItemId.STEW, "crafts the stew")
+	# A stew already carried is not a reason to place or craft another.
+	inv.add(Inventory.ItemId.STEW, 1)
+	s = _snap({"inventory": inv})
+	check_eq(bot.decide(s, 0.2).place, -1, "no fire for an owned stew")
+
+
+func test_bedroll_placement_when_sleepy() -> void:
+	var bot = _new_bot()
+	check(bot != null, "bot.gd must load")
+	if bot == null:
+		return
+	if not bot.has_method("act_place"):
+		check(false, "bot must expose act_place(s, frame)")
+		return
+	var s := _snap({"night": true, "hp": 32.0,
+			"inventory": _with_item(Inventory.ItemId.BEDROLL)})
+	check_eq(bot.priority_choice(s), bot.Action.PLACE, "hurt at night with a bedroll -> PLACE")
+	check_eq(bot.decide(s, 0.2).place, Inventory.ItemId.BEDROLL, "places the bedroll")
+	# Nothing carried, daytime or healthy: no bedroll placed.
+	check_eq(bot.decide(_snap({"night": true, "hp": 32.0}), 0.2).place, -1,
+			"nothing carried")
+	check_eq(bot.decide(_snap({"night": false, "hp": 32.0,
+			"inventory": _with_item(Inventory.ItemId.BEDROLL)}), 0.2).place, -1,
+			"no bedroll during the day")
+	check_eq(bot.decide(_snap({"night": true, "hp": 80.0,
+			"inventory": _with_item(Inventory.ItemId.BEDROLL)}), 0.2).place, -1,
+			"no bedroll at healthy hp")
+	# A placed bedroll is not duplicated.
+	var bed := [{"kind": Inventory.ItemId.BEDROLL, "pos": Vector3(10.0, 0.0, 0.0), "yaw": 0.0}]
+	check_eq(bot.decide(_snap({"night": true, "hp": 32.0, "buildings": bed,
+			"inventory": _with_item(Inventory.ItemId.BEDROLL)}), 0.2).place, -1,
+			"no second bedroll")

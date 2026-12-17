@@ -8,8 +8,8 @@ extends RefCounted
 ## There is no Rust original (the desktop game had no bot); the priority list
 ## comes from the spec's "Bot (priority picker)" section. This is the core:
 ## the priority picker, the frame plumbing, movement steering, gather/explore,
-## the anti-stuck sidestep and the combat/survival/sleep actions.
-## Crafting/placement (Task 26) builds on it.
+## the anti-stuck sidestep, the combat/survival/sleep actions and the
+## crafting/placement actions.
 
 ## One frame of bot intent. `move` is world-space on the XZ plane (x is world
 ## X, y is world Z, length <= 1) and held; `face_yaw` overrides the player's
@@ -179,6 +179,12 @@ func _fill_frame(s: Dictionary, frame: IntentFrame, dt: float) -> void:
 			act_flee(s, frame)
 		Action.SLEEP:
 			act_sleep(s, frame)
+		Action.CRAFT:
+			if _fresh_decision:
+				act_craft(s, frame)
+		Action.PLACE:
+			if _fresh_decision:
+				act_place(s, frame)
 		Action.GATHER:
 			act_gather(s, frame)
 		Action.EXPLORE:
@@ -248,6 +254,25 @@ func act_sleep(s: Dictionary, frame: IntentFrame) -> void:
 			frame.sleep = true
 	elif bed != null:
 		steer_toward(bed, s, frame)
+
+
+## CRAFT: asks Game for the next missing upgrade (the same craft path the
+## craft panel uses). The edge is emitted once per decision: Game crafts one
+## item per intent, so repeating it on the held frames would drain the
+## materials into a stack of items.
+func act_craft(s: Dictionary, frame: IntentFrame) -> void:
+	var item := _next_upgrade(s)
+	if item >= 0:
+		frame.craft = item
+
+
+## PLACE: asks Game to place the building the bot needs right now (campfire,
+## workbench or bedroll). Once per decision like craft: Game removes one
+## carried item per intent.
+func act_place(s: Dictionary, frame: IntentFrame) -> void:
+	var item := _needed_placement(s)
+	if item >= 0:
+		frame.place = item
 
 
 ## GATHER: walk to the nearest resource and hold interact once inside the
@@ -417,8 +442,9 @@ func _next_upgrade(s: Dictionary) -> int:
 
 
 ## The building the bot should place now (rule 6), or -1: a campfire when it
-## is dark and none is near, a workbench when a station recipe waits for it,
-## a bedroll when the bot wants to sleep.
+## is dark and none is near (heal/shelter) or a campfire recipe waits, a
+## workbench when a workbench recipe waits, a bedroll when the bot wants to
+## sleep. Nothing is placed just to own a building: each case is a real need.
 func _needed_placement(s: Dictionary) -> int:
 	var inv: Inventory = s.get("inventory", null)
 	if inv == null:
@@ -426,11 +452,13 @@ func _needed_placement(s: Dictionary) -> int:
 	var hp := float(s.get("hp", 100.0))
 	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
 	var night := bool(s.get("night", false))
-	if night and not bool(s.get("near_campfire", false)) \
-			and inv.count(Inventory.ItemId.CAMPFIRE) > 0:
+	if not bool(s.get("near_campfire", false)) \
+			and inv.count(Inventory.ItemId.CAMPFIRE) > 0 \
+			and (night or _station_recipe_waiting(inv, Inventory.ItemId.CAMPFIRE)):
 		return Inventory.ItemId.CAMPFIRE
 	if not bool(s.get("near_workbench", false)) \
-			and inv.count(Inventory.ItemId.WORKBENCH) > 0 and _workbench_recipe_waiting(inv):
+			and inv.count(Inventory.ItemId.WORKBENCH) > 0 \
+			and _station_recipe_waiting(inv, Inventory.ItemId.WORKBENCH):
 		return Inventory.ItemId.WORKBENCH
 	if night and hp < max_hp * SLEEP_HP_FRAC and not _has_bedroll(s) \
 			and inv.count(Inventory.ItemId.BEDROLL) > 0:
@@ -438,11 +466,14 @@ func _needed_placement(s: Dictionary) -> int:
 	return -1
 
 
-## Whether a workbench recipe has its materials ready (so placing the
-## workbench unlocks it).
-func _workbench_recipe_waiting(inv: Inventory) -> bool:
+## Whether `station` unlocks a recipe that is actually wanted: its materials
+## are ready and its product is not owned yet (so placing the station is
+## worth it, and an owned item never keeps a station waiting).
+func _station_recipe_waiting(inv: Inventory, station: int) -> bool:
 	for recipe in Inventory.RECIPES:
-		if not recipe.needs_workbench:
+		var gated := (station == Inventory.ItemId.WORKBENCH and recipe.needs_workbench) \
+			or (station == Inventory.ItemId.CAMPFIRE and recipe.needs_campfire)
+		if not gated or inv.count(recipe.output) > 0:
 			continue
 		var ready := true
 		for entry in recipe.cost:
