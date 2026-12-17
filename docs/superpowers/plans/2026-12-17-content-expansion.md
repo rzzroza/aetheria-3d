@@ -155,3 +155,22 @@ Steps:
 4. Audio: wire the CC0 sound library (downloaded in parallel) through pooled AudioStreamPlayers: footsteps per surface, wind/rain/birds ambience loops, fire crackle, combat hits, crafting, UI, quest toast, monster growls per kind, thunder. Bus layout master/SFX/ambience/music honoring the Task 36 volume settings.
 5. Tests: need decay/clamp math, temperature sources, bot consumption order, every wired sound has an existing stream + pool cap, UI icon states.
 6. Full harness, commit.
+
+---
+
+## Task 48: Larger map
+
+**Owner directive:** "Luasin map.." - approved 2026-12-17. Runs after Task 37 (file conflict: world.gd).
+
+**Files:** Modify `godot/scripts/world.gd`, `godot/scripts/game.gd`, `godot/scripts/main.gd`, `godot/scripts/graphics.gd`, `godot/scripts/minimap.gd`, `godot/tests/world_test.gd`, `godot/tests/game_test.gd`, `godot/tests/minimap_test.gd`
+**Create:** `godot/tests/map_expansion_test.gd`
+**Do NOT touch:** `bot.gd` logic beyond spawn distances, `enemies.gd`, `fx.gd`
+
+Steps:
+1. Grow the playable area substantially (target: at least 4x the current area, exact factor set from the current constant in world.gd) with the same world edge contract (invisible wall / clamp) and the same spawn-point guarantee.
+2. Keep mobile perf: chunk the terrain into tiles with distance LOD (far chunks decimated or flat-shaded), or keep one mesh if the vertex budget allows - measure and pick. Prop density must scale with area while the simultaneous visible prop count stays capped (streaming by distance around the player).
+3. Biome variation across the map: edges keep the dense forest, add clearings/meadow, rocky highlands, a pond area - deterministic from seed, existing resource distribution rules preserved.
+4. Update spawn director distances, minimap scale/radius, camera far plane and fog range so the bigger world reads correctly.
+5. Save compatibility: absolute positions stay floats - old saves must load unchanged.
+6. Tests: determinism per seed, resource counts scale, chunk streaming keeps node count capped, old save loads, minimap projection at the new scale.
+7. `godot --headless --import`, full harness, commit.
