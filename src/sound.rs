@@ -95,7 +95,7 @@ pub struct SoundBank {
 
 impl SoundBank {
     pub fn build(graph: &mut Graph) -> Self {
-        let mut spawn = |samples: Vec<f32>, graph: &mut Graph| -> Handle<Node> {
+        let spawn = |samples: Vec<f32>, graph: &mut Graph| -> Handle<Node> {
             let node: Handle<Node> = SoundBuilder::new(BaseBuilder::new())
                 .with_buffer(Some(to_buffer(samples)))
                 .with_play_once(true)

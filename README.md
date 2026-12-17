@@ -43,8 +43,16 @@ Di mesin multiarch (mis. aarch64) `pkg-config` kadang tidak menemukan library;
 2. **Crafting** - buka panel (C): kapak, beliung, pedang, obor, api unggun, meja kerja, dinding, lantai, kasur gulung, sup, ramuan.
 3. **Survival** - HP, hunger, stamina. Beri memulihkan hunger, api unggun memulihkan HP.
 4. **Base building** - tempatkan api unggun/meja kerja/dinding/lantai/kasur gulung dari hotbar.
-5. **Malam berbahaya** - bayangan (Shade) muncul saat malam, mengejar dan menyerang. Kalahkan dengan pedang untuk Esensi.
-6. **Siklus siang-malam** - 5 menit siang, 3 menit malam; pencahayaan berubah dinamis.
+5. **Malam berbahaya** - tiga jenis bayangan muncul saat malam: Shade (seimbang), Swift (cepat & kecil), Brute (lambat & tebal), plus varian **Elite** mulai malam ke-3. Kalahkan dengan pedang untuk Esensi & XP.
+6. **Level & quest** - XP dari kill, gathering, dan quest; naik level menambah HP maksimum dan damage. Rantai quest tampil di HUD.
+7. **Siklus siang-malam** - 5 menit siang, 3 menit malam; pencahayaan berubah dinamis.
+
+## Fitur Feel & Efek
+
+- Karakter beranimasi (ayunan kaki/tangan saat jalan, animasi serangan).
+- Screen shake, hit-stop singkat, partikel saat musuh hancur, flash putih saat kena pukul.
+- I-frame 0,6 detik setelah kena serangan + vignette merah.
+- Efek suara prosedural (tanpa file audio): tebang, pukul, ambil, terluka, level up, crafting.
 
 Progres tersimpan otomatis ke `game3d/save.json` setiap 30 detik dan saat keluar.
 

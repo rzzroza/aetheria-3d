@@ -17,7 +17,7 @@ GAME_BIN="$(cd "$(dirname "$0")/.." && pwd)/target/release/aetheria-3d"
 export DISPLAY=":$DISPLAY_NUM"
 
 # Clean any previous session.
-pkill -f "websockify.*:$WEB_PORT" 2>/dev/null || true
+pkill -f "websockify.* $WEB_PORT" 2>/dev/null || true
 pkill -f "x11vnc -display :$DISPLAY_NUM" 2>/dev/null || true
 pkill -f "Xvfb :$DISPLAY_NUM" 2>/dev/null || true
 pkill -f "aetheria-3d" 2>/dev/null || true
