@@ -648,3 +648,74 @@ Expected: run `build-android` sukses dan artifact APK tersedia. Jika SDK tidak t
 - [ ] **Step 3: Cek visual akhir** di VNC + screenshot.
 - [ ] **Step 4: Push final** dan pastikan CI hijau.
 - [ ] **Step 5: Commit** `docs: mobile port usage and export guide`.
+
+---
+
+### Task 30: HD texture set
+
+**Files:**
+- Create: `godot/assets/textures/*.png` (generated), `godot/scripts/textures.gd`
+- Modify: `godot/scripts/world.gd`, `godot/scripts/ui.gd`
+
+**Interfaces:**
+- Produces: `class_name Textures`: `static func terrain_albedo() -> Texture2D`, `wood() -> Texture2D`, `stone() -> Texture2D`, `leaf() -> Texture2D`, `ui_panel() -> Texture2D`; semua file PNG 1024/2048 di `godot/assets/textures/`, di-load dengan `preload`/`load`. Fallback ke tekstur prosedural lama bila file tidak ada.
+
+- [ ] **Step 1: Generate tekstur** dengan `craft-anything.assets_image_generate` (atau `generate_image`): rumput tanah seamless, kulit kayu, batu abu-abu, dedaunan, panel UI gelap. Prompt menyebut "seamless tileable, game texture, PBR albedo, top-down, no shadows, no text".
+- [ ] **Step 2: Tulis test gagal**: setiap texture tersedia, ukuran ≥ 1024, non-kosong.
+- [ ] **Step 3: Pasang** ke material terrain/prop/UI (StandardMaterial3D albedo + roughness/metalness sesuai bahan).
+- [ ] **Step 4: Jalankan test + cek visual** di VNC.
+- [ ] **Step 5: Commit** `feat: HD generated textures`.
+
+### Task 31: GLB models for props and enemies
+
+**Files:**
+- Create: `godot/assets/models/*.glb` (generated), `godot/scripts/models.gd`
+- Modify: `godot/scripts/world.gd`, `godot/scripts/enemies.gd`, `godot/scripts/player.gd`
+
+**Interfaces:**
+- Produces: `class_name Models`: `static func tree() -> PackedScene`, `rock()`, `bush()`, `shade()`, `swift()`, `brute()`, `campfire()`, `workbench()`, `bedroll()`; tiap fungsi fallback ke mesh primitif bila GLB tidak ada.
+
+- [ ] **Step 1: Generate model** dengan `craft-anything.assets_model_generate` untuk tiap prop/musuh (prompt gaya konsisten: "low-poly stylized-realistic, game-ready, single mesh, no rig").
+- [ ] **Step 2: Tulis test gagal**: GLB terbaca `ResourceLoader.exists`, scene dapat diinstansiasi, fallback bekerja bila path salah.
+- [ ] **Step 3: Pasang** sebagai ganti mesh primitif (skala disesuaikan collision radius yang sudah ada).
+- [ ] **Step 4: Jalankan test + cek visual.**
+- [ ] **Step 5: Commit** `feat: generated 3D models with primitive fallback`.
+
+### Task 32: Rendering quality pass
+
+**Files:**
+- Modify: `godot/project.godot`, `godot/scripts/main.gd`, `godot/scripts/world.gd`
+
+**Interfaces:**
+- Produces: setting render Mobile dengan bayangan directional aktif, glow, fog, tone mapping ACES/Filmic, sky gradient prosedural, terrain 192×192 segmen (naik dari 128), material roughness/metalness yang benar.
+
+- [ ] **Step 1: Tulis test gagal** untuk fungsi murni baru (mis. konversi elevasi → warna sky, konfigurasi environment yang dikembalikan sebagai Dictionary).
+- [ ] **Step 2: Jalankan** → FAIL.
+- [ ] **Step 3: Implementasikan** `WorldEnvironment` (fog, glow, tone map), `DirectionalLight3D` dengan shadow, `Sky` prosedural, dan naikkan resolusi terrain; jaga fps dengan mengecilkan shadow atlas bila perlu.
+- [ ] **Step 4: Jalankan test + ukur fps di VNC** (target ≥ 30 fps software rendering, harus jauh lebih tinggi di GPU HP).
+- [ ] **Step 5: Commit** `feat: rendering quality pass`.
+
+### Task 33: Avatar and UI polish
+
+**Files:**
+- Modify: `godot/scripts/player.gd`, `godot/scripts/ui.gd`
+
+**Interfaces:**
+- Produces: avatar dengan material lebih halus (kulit, baju, rambut) + animasi jalan/serang tetap prosedural; HUD dengan panel semi-transparan, font lebih besar untuk HP, ikon tombol yang jelas.
+
+- [ ] **Step 1: Tulis test gagal**: elemen UI baru ada, ukuran bar/tombol memenuhi minimum sentuh 48 px.
+- [ ] **Step 2: Jalankan** → FAIL.
+- [ ] **Step 3: Implementasikan** polish visual dan ukuran UI mobile.
+- [ ] **Step 4: Jalankan test + cek visual.**
+- [ ] **Step 5: Commit** `feat: avatar and mobile UI polish`.
+
+### Task 34: Size and performance verification
+
+**Files:**
+- Modify: `godot/docs/EXPORT.md`
+
+- [ ] **Step 1: Ukur** ukuran project dan APK; pastikan masih jauh di bawah 5 GB (catat angka).
+- [ ] **Step 2: Ukur** fps di VNC dan jumlah draw call; catat di dokumentasi.
+- [ ] **Step 3: Jalankan seluruh suite + bot sim** → PASS.
+- [ ] **Step 4: Push** dan pastikan CI menghasilkan APK final.
+- [ ] **Step 5: Commit** `docs: final size and performance numbers`.

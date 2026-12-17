@@ -29,9 +29,18 @@ Rust). Versi Rust tidak diubah.
 
 - Bukan redesign mekanik: angka dan aturan harus sama dengan versi Rust.
 - Bukan multiplayer, bukan cloud save, bukan akun.
-- Bukan upgrade art ke aset nyata: tetap primitif prosedural.
 - Bukan kontrol sentuh gameplay manual (bot yang main); sentuh hanya untuk meta + kamera.
 - Build iOS tidak dihasilkan di sini (butuh macOS + Xcode).
+
+> **Revisi 2026-12-16 (keputusan pemilik):** non-goal "tetap primitif prosedural"
+> dicabut. Budget ukuran aplikasi sampai **5 GB**, target visual **sebagus dan se-HD
+> mungkin, semirip game realistis pada umumnya**. Aset boleh digenerate dengan tool
+> yang tersedia di environment (`generate_image`, `craft-anything.assets_image_generate`
+> untuk tekstur/PNG HD, `craft-anything.assets_model_generate` untuk model GLB
+> game-ready) dan diimpor ke Godot. Primitif prosedural tetap dipakai sebagai
+> placeholder sampai art pass, dan sebagai fallback bila tool aset gagal.
+> Batas jujur: hasilnya akan jauh lebih bagus dari primitif, tapi bukan fotoreal
+> AAA - kualitas dibatasi tool generasi aset dan renderer mobile.
 
 ## Anti-Goals
 
