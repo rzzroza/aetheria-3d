@@ -35,7 +35,7 @@ def vault_size():
 def download(url, rel, size, manifest, kind):
     path = os.path.join(VAULT, rel)
     if os.path.exists(path) and os.path.getsize(path) == size:
-        return size
+        return 0  # already present: do not re-count toward the target
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".part"
     with get(url) as r, open(tmp, "wb") as f:

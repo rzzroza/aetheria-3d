@@ -10,3 +10,6 @@ godot/android/
 *.aab
 # Local CC0 asset vault (5+ GB, filled by tools/fill_vault.py, see docs/vault.md)
 .vault/
+
+# Python bytecode
+__pycache__/
