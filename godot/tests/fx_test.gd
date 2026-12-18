@@ -25,10 +25,11 @@ func test_trauma_offset_scales_quadratically() -> void:
 	var t := Fx.Trauma.new()
 	check_eq(t.offset(), Vector3.ZERO, "zero trauma yields zero offset")
 	t.add(1.0)
+	t.update(0.05)  # advance the shake clock so sin(time) is not 0
 	var full := t.offset()
 	check(full.length() > 0.0, "full trauma yields nonzero offset")
-	t.add(-0.5)  # ignored, stays 1.0
-	t.update(0.4)  # decay to ~0.44
+	t.add(-0.5)  # ignored, stays at ~0.93
+	t.update(0.4)  # decay to ~0.37
 	var half := t.offset()
 	check(half.length() < full.length() * 0.3, "half trauma shakes quadratically less")
 

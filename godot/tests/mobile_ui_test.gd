@@ -219,7 +219,7 @@ func test_meta_buttons_are_touch_sized_and_clear_of_the_craft_button() -> void:
 		var main = main_script.new()
 		main.ui = ui
 		main._build_meta_bar()
-		check_eq(main.meta_bar.get_child_count(), 4, "four meta controls")
+		check_eq(main.meta_bar.get_child_count(), 3, "three meta controls (pause, speed, sound)")
 		for button in main.meta_bar.get_children():
 			check(button is Button, "meta control is a Button")
 			if button is Button:
