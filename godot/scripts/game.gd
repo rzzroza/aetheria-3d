@@ -32,9 +32,13 @@ var inventory := Inventory.new()
 var time := TimeOfDay.new()
 var level := Progression.Level.new()
 var quests := Progression.QuestLog.new()
+## Witcher-style monster contracts: rotating board plus one active contract.
+var contracts := ContractSystem.new()
 var enemies := EnemyManager.new()
 ## Witcher signs: cooldowns plus the Quen and Yrden windows.
 var signs := Signs.new()
+## Weapon/armor upgrade tree.
+var upgrades := GearUpgrades.new()
 ## Eleri, the sorceress companion (affinity, orders, support abilities).
 var companion := CompanionSystem.new()
 var buildings: Array = []
@@ -240,6 +244,8 @@ func snapshot() -> Dictionary:
 		"buildings": building_list,
 		"dead": dead,
 		"quest": _quest_snapshot(),
+		"contracts": contracts.journal(),
+		"upgrades": upgrades.to_save(),
 		"companion": companion.summary(),
 	}
 
@@ -303,6 +309,8 @@ func save_game() -> void:
 		"quest_progress": int(quests.current().get("progress", 0)),
 		"buildings": building_list,
 		"companion": companion.to_save(),
+		"contracts": contracts.to_save(),
+		"upgrades": upgrades.to_save(),
 	}, save_path)
 
 
@@ -343,8 +351,9 @@ func apply_save(data: Dictionary) -> void:
 		var node := World.spawn_building(building["kind"], pos, yaw, parent)
 		if node != null:
 			buildings.append(World.Building.new(building["kind"], node, pos, yaw))
-	var companion_data: Dictionary = data.get("companion", {})
-	companion.from_save(companion_data)
+	contracts.from_save(data.get("contracts", {}))
+	upgrades.from_save(data.get("upgrades", {}))
+	companion.from_save(data.get("companion", {}))
 
 
 ## Sky clear color (index 0) and ambient light color (index 1) for the
@@ -420,6 +429,22 @@ func quick_eat() -> bool:
 		if eat_item(item):
 			return true
 	return false
+
+
+## Accepts a board contract for the bot or UI; false when one is active.
+func accept_contract(contract_id: String) -> bool:
+	return contracts.accept(contract_id)
+
+
+## Contract board and active contract as HUD-ready dictionaries.
+func contract_journal() -> Array:
+	return contracts.journal()
+
+
+## Buys the next tier of `line` with carried materials; false when maxed or
+## short on materials.
+func upgrade_gear(line: int) -> bool:
+	return upgrades.upgrade(line, inventory)
 
 
 ## Companion orders shared by the UI and the bot: follow/wait toggle.
@@ -567,7 +592,7 @@ func _attack() -> void:
 	if not player.try_attack():
 		return
 	sfx_events.append(&"hit")
-	var damage := Inventory.best_weapon_damage(inventory) + bonus_damage
+	var damage := Inventory.best_weapon_damage(inventory) + bonus_damage + upgrades.damage_bonus()
 	var forward := Vector3(sin(player.yaw), 0.0, cos(player.yaw))
 	particle_systems.combat_hit(player.pos + forward * 1.5 + Vector3(0.0, 1.0, 0.0), forward, parent)
 	_handle_deaths(enemies.damage_in_cone(player.pos, player.yaw, 2.6, damage))
@@ -599,6 +624,9 @@ func _handle_deaths(deaths: Array) -> void:
 		var reward := quests.on_event(Progression.QuestLog.QuestEventType.KILLED, -1, 0)
 		if not reward.is_empty():
 			grant_reward(reward)
+		var contract_reward := contracts.on_kill(int(death.get("kind", -1)))
+		if not contract_reward.is_empty():
+			grant_reward(contract_reward)
 	if deaths.size() > 0:
 		trauma.add(0.3)
 		hit_stop.trigger(0.05)
@@ -618,6 +646,7 @@ func _on_enemy_hit(damage: float) -> void:
 		applied *= 1.0 - Signs.QUEN_REDUCTION
 	if companion.ward_timer > 0.0:
 		applied *= 1.0 - CompanionSystem.WARD_REDUCTION
+	applied *= 1.0 - upgrades.armor_reduction()
 	player.stats.damage(applied)
 	_hurt_accum += applied
 	hurt_cd = 0.6

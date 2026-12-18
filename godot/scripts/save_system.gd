@@ -74,10 +74,11 @@ static func _from_save(raw: Dictionary) -> Dictionary:
 		"bonus_damage": _number(raw.get("bonus_damage"), 0.0),
 		"quest_progress": maxi(_whole(raw.get("quest_progress"), 0), 0),
 	}
-	# The companion section is optional: old saves (and empty ones) omit it.
-	var companion: Dictionary = raw.get("companion", {}) if typeof(raw.get("companion")) == TYPE_DICTIONARY else {}
-	if not companion.is_empty():
-		data["companion"] = companion
+	# Optional sections owned by their subsystems: old saves omit them.
+	for key in ["companion", "contracts", "upgrades"]:
+		var section = raw.get(key)
+		if typeof(section) == TYPE_DICTIONARY and not section.is_empty():
+			data[key] = section
 	return data
 
 
@@ -112,6 +113,8 @@ static func _to_save(data: Dictionary) -> Dictionary:
 		"bonus_damage": d["bonus_damage"],
 		"quest_progress": d["quest_progress"],
 		"companion": d.get("companion", {}),
+		"contracts": d.get("contracts", {}),
+		"upgrades": d.get("upgrades", {}),
 	}
 
 
