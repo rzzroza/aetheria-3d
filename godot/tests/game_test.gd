@@ -489,3 +489,41 @@ func test_floating_text_spawns_on_kill() -> void:
 	check(game.floating_text._pool.size() >= 2, "kill spawned DEFEATED + loot text")
 	_cleanup()
 
+
+
+## Choice texts of one dialogue view, for gate assertions.
+func _choice_texts(choices: Array) -> Array:
+	var out: Array = []
+	for choice in choices:
+		out.append(choice["text"])
+	return out
+
+
+func test_dialogue_hands_over_the_contract() -> void:
+	var game := _make()
+	game.talk("contract_giver")
+	game.dialogue_choose(0)  # "Ya, berikan saya kontrak."
+	var result := game.dialogue_choose(0)  # "Baik, saya terima."
+	check_eq(str(result["effect"]), "accept_contract:bayangan_keling",
+			"the accepted node pays its effect")
+	check_eq(game.contracts.active_id, "bayangan_keling",
+			"and the contract becomes active")
+
+
+func test_dialogue_affinity_choice_needs_affinity_and_grants_it() -> void:
+	var game := _make()
+	game.talk("eleri")
+	game.dialogue_choose(1)  # "Ceritakan soal bayangan."
+	var low: Array = game.dialogue.current()["choices"]
+	check(not _choice_texts(low).has("Lihatlah hatinya."),
+			"the heart choice stays hidden below 30 affinity")
+	game.companion.affinity = 30.0
+	game.talk("eleri")
+	game.dialogue_choose(1)
+	var high: Array = game.dialogue.current()["choices"]
+	check(_choice_texts(high).has("Lihatlah hatinya."), "30 affinity unlocks it")
+	game.talk("eleri")
+	game.dialogue_choose(0)  # "Apa kabar?"
+	game.dialogue_choose(0)  # "Ceritakan lebih lanjut." -> give_affinity:2
+	check(absf(game.companion.affinity - 32.0) < 0.001,
+			"the story choice pays its affinity once")

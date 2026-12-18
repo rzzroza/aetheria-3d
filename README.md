@@ -119,6 +119,7 @@ Android/iOS ada di `godot/docs/EXPORT.md`.
 - **Companion** - Eleri, sorceress: meter affinity, perintah ikut/menunggu, heal/frost/ward, hadiah, dan romance yang hanya terbuka lewat konfesi pemain.
 - **Upgrade gear** - pohon senjata dan armor bertingkat yang memakai material.
 - **Guard desa** - netral sampai diprovokasi, lalu mengejar dan menyerang.
+- **Dialog bercabang** - pohon dialog NPC (pemberi kontrak, Eleri, guard); pilihan tertentu hanya muncul bila affinity cukup atau ada kontrak aktif.
 - Bot (`bot.gd`) memainkan semuanya otomatis: memilih sign, menerima kontrak, dan membeli upgrade.
 
 ## Aset & vault

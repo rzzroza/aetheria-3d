@@ -45,6 +45,8 @@ var upgrades := GearUpgrades.new()
 var guards := GuardSystem.new()
 ## Eleri, the sorceress companion (affinity, orders, support abilities).
 var companion := CompanionSystem.new()
+## Branching NPC dialogue runner (trees live in DialogueSystem.TREES).
+var dialogue := DialogueSystem.new()
 var buildings: Array = []
 var resources: Array = []
 var rng: GameRng
@@ -457,6 +459,40 @@ func contract_journal() -> Array:
 ## short on materials.
 func upgrade_gear(line: int) -> bool:
 	return upgrades.upgrade(line, inventory)
+
+
+## Starts an NPC dialogue tree with the live world as condition context and
+## returns the first node view ({} for an unknown tree).
+func talk(tree_id: String) -> Dictionary:
+	dialogue.set_context({
+		"affinity": companion.affinity,
+		"active_contract": contracts.active_id,
+	})
+	dialogue.start(tree_id)
+	return dialogue.current()
+
+
+## Picks a visible dialogue choice and applies the terminal effect it pays
+## out (contract accepted, companion affinity). Returns DialogueSystem.choose().
+func dialogue_choose(index: int) -> Dictionary:
+	var result := dialogue.choose(index)
+	var effect := str(result.get("effect", ""))
+	if not effect.is_empty():
+		_apply_dialogue_effect(effect)
+	return result
+
+
+## Applies one terminal dialogue effect ("accept_contract:<id>",
+## "give_affinity:<n>"; "end" needs no action).
+func _apply_dialogue_effect(effect: String) -> void:
+	var parts := effect.split(":", true, 1)
+	match parts[0]:
+		"accept_contract":
+			# The giver hands the contract over directly, so it need not be
+			# on today's board rotation.
+			contracts.accept(parts[1], false)
+		"give_affinity":
+			companion.add_affinity(float(parts[1]))
 
 
 ## Companion orders shared by the UI and the bot: follow/wait toggle.

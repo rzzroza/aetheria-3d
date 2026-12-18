@@ -122,12 +122,13 @@ func contract(contract_id: String) -> Dictionary:
 	return {}
 
 
-## Accepts one board contract. False when another is active, the id is not on
-## the board, or the id is unknown.
-func accept(contract_id: String) -> bool:
+## Accepts one contract. False when another is active or the id is unknown;
+## with `from_board` (the default) the id must also be on the board, while a
+## dialogue giver can hand over any known contract.
+func accept(contract_id: String, from_board: bool = true) -> bool:
 	if not active_id.is_empty():
 		return false
-	if not _on_board(contract_id):
+	if from_board and not _on_board(contract_id):
 		return false
 	if contract(contract_id).is_empty():
 		return false

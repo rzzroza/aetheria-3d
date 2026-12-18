@@ -183,3 +183,19 @@ func test_restoring_a_finished_contract_drops_it() -> void:
 	check_eq(restored.progress, 0, "and its progress resets")
 	check_eq(restored.on_kill(int(c.contract(id)["monster_kind"])), {},
 		"so no reward is paid out on the next kill")
+
+
+func test_a_giver_can_hand_over_a_contract_off_the_board() -> void:
+	var c := _new_system()
+	var on_board: Array = []
+	for entry in c.board():
+		on_board.append(entry["id"])
+	var off_board := ""
+	for entry in ContractSystem.POOL:
+		if not on_board.has(entry["id"]):
+			off_board = entry["id"]
+			break
+	check(not off_board.is_empty(), "the board shows only part of the pool")
+	check(not c.accept(off_board), "the board path refuses an off-board id")
+	check(c.accept(off_board, false), "a dialogue giver can hand it over")
+	check_eq(c.active_id, off_board, "it becomes the active contract")
