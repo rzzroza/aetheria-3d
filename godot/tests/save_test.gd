@@ -74,6 +74,8 @@ func test_save_then_load_roundtrips() -> void:
 		"xp": 33.0,
 		"quest_index": 2,
 		"quest_progress": 1,
+		"main_quest_index": 1,
+		"main_quest_progress": 2,
 		"buildings": [{"kind": Inventory.ItemId.CAMPFIRE, "pos": Vector3(2.0, 0.4, 1.0), "yaw": 0.5}],
 	}
 	check_eq(_save(data), OK, "saving succeeds")
@@ -158,6 +160,8 @@ func test_minimal_save_gets_all_defaults() -> void:
 		"max_hp": Player.Stats.MAX_HP,
 		"bonus_damage": 0.0,
 		"quest_progress": 0,
+		"main_quest_index": 0,
+		"main_quest_progress": 0,
 	}, "a version-only save gets every default")
 	_cleanup()
 
