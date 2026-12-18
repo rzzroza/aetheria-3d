@@ -23,6 +23,7 @@ window/energy_saving/keep_screen_on=true
 [rendering]
 
 renderer/rendering_method="mobile"
+renderer/rendering_method.web="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 ; Task 32 quality pass: 2048 shadow atlas + low PCF on Android, 4x
 ; anisotropic filtering for the ground at grazing angles.
