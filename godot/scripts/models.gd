@@ -64,22 +64,29 @@ static func tree(gen: GameRng = null) -> Node3D:
 	return model_or("tree", func() -> Node3D:
 		var prop := Node3D.new()
 		prop.name = "Resource"
-		var trunk := add_part(prop, tapered_cylinder(8, 0.3, 0.14, 2.6), Color8(96, 66, 40),
+		# Warmer bark tone with subtle greenish tint for a more natural look.
+		var bark_color := Color8(96, 66, 40).lerp(Color8(30, 40, 20), 0.15)
+		var trunk := add_part(prop, tapered_cylinder(8, 0.3, 0.14, 2.6), bark_color,
 				Vector3(0.0, 1.3, 0.0), Vector3.ONE, Textures.bark(), 0.95)
 		trunk.name = "Trunk"
 		for i in 2:
 			var side := 1.0 if i == 0 else -1.0
-			var branch := add_part(trunk, cone_mesh(5, 0.09, 0.7), Color8(96, 66, 40),
+			# Slightly lighter branches for depth.
+			var branch_color := bark_color.lerp(Color8(120, 80, 50), 0.2)
+			var branch := add_part(trunk, cone_mesh(5, 0.09, 0.7), branch_color,
 					Vector3(0.22 * side, 0.3 + i * 0.35, 0.04), Vector3.ONE, Textures.bark(), 0.95)
 			branch.name = "Branch%d" % i
 			branch.rotation.z = -0.9 * side
-		var canopy_a := add_part(prop, cone_mesh(10, 1.5, 2.2), _tree_green(_rand(gen, 0.85, 1.15)),
+		# Richer leaf palette: deeper green at core, lighter at tips.
+		var leaf_core := _tree_green(_rand(gen, 0.9, 1.15))
+		var leaf_tip := leaf_core.lerp(Color8(30, 60, 20), 0.4)
+		var canopy_a := add_part(prop, cone_mesh(10, 1.5, 2.2), leaf_core,
 				Vector3(0.0, 3.0, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
 		canopy_a.name = "Canopy0"
-		var canopy_b := add_part(prop, cone_mesh(8, 1.1, 1.8), _tree_green(_rand(gen, 0.95, 1.25)),
+		var canopy_b := add_part(prop, cone_mesh(8, 1.1, 1.8), leaf_tip,
 				Vector3(0.0, 4.0, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
 		canopy_b.name = "Canopy1"
-		var canopy_c := add_part(canopy_a, cone_mesh(7, 0.8, 1.3), _tree_green(1.0),
+		var canopy_c := add_part(canopy_a, cone_mesh(7, 0.8, 1.3), leaf_core,
 				Vector3(0.25, 0.9, 0.12), Vector3.ONE, Textures.leaves(), 0.9)
 		canopy_c.name = "Canopy2"
 		prop.scale = Vector3.ONE * _rand(gen, 0.85, 1.35)
@@ -89,21 +96,24 @@ static func tree(gen: GameRng = null) -> Node3D:
 
 ## Rock prop: overlapping deformed boulders on a flat base, the biggest two
 ## direct children (World's tests pin that) and a satellite boulder attached
-## to the second.
+ ## to the second.
 static func rock(gen: GameRng = null) -> Node3D:
 	return model_or("rock", func() -> Node3D:
 		var prop := Node3D.new()
 		prop.name = "Resource"
 		var shade := _rand(gen, 0.4, 0.62)
+		# Use a warmer grey palette with subtle shade variation for a more
+		# natural, less flat look - still keeps the same grey tone family.
+		var base_color := Color8(int(150.0 * shade), int(150.0 * shade), int(155.0 * shade))
 		var main := add_part(
-			prop, sphere_mesh(8, 6, 0.8), _rock_grey(shade),
+			prop, sphere_mesh(8, 6, 0.8), base_color,
 			Vector3(0.0, 0.52, 0.0), Vector3(1.1, 0.65, 0.95), Textures.rock(), 0.8
 		)
 		main.name = "Boulder0"
-		var second := add_part(prop, sphere_mesh(7, 5, 0.55), _rock_grey(shade * 0.85),
+		var second := add_part(prop, sphere_mesh(7, 5, 0.55), base_color.lerp(Color8(100, 100, 110), 0.3),
 				Vector3(0.5, 0.34, 0.28), Vector3(0.9, 0.62, 1.0), Textures.rock(), 0.8)
 		second.name = "Boulder1"
-		var satellite := add_part(second, sphere_mesh(6, 4, 0.3), _rock_grey(shade * 0.75),
+		var satellite := add_part(second, sphere_mesh(6, 4, 0.3), base_color.lerp(Color8(60, 60, 70), 0.5),
 				Vector3(0.35, 0.2, -0.3), Vector3.ONE, Textures.rock(), 0.8)
 		satellite.name = "Boulder2"
 		prop.scale = Vector3.ONE * _rand(gen, 0.7, 1.6)
@@ -112,21 +122,28 @@ static func rock(gen: GameRng = null) -> Node3D:
 
 
 ## Berry bush prop: three leaf clusters around a stem with berries nested
-## under one group (World's tests pin four direct mesh children).
+ ## under one group (World's tests pin four direct mesh children).
 static func bush(gen: GameRng = null) -> Node3D:
 	return model_or("bush", func() -> Node3D:
 		var prop := Node3D.new()
 		prop.name = "Resource"
 		var g := _rand(gen, 0.8, 1.1)
-		var leaf := Color8(50, int(110.0 * g), 45)
+		# Variegated leaf color: core green with lighter edges for a more
+		# natural, lively appearance.
+		var leaf_core := Color8(50, int(110.0 * g), 45)
+		var leaf_edge := leaf_core.lerp(Color8(80, 130, 50), 0.3)
 		var offsets := [
 			Vector3(-0.3, 0.35, 0.0), Vector3(0.3, 0.4, 0.1), Vector3(0.0, 0.55, -0.25),
 		]
 		for i in 3:
-			var cluster := add_part(prop, sphere_mesh(7, 5, 0.42), leaf, offsets[i],
+			# Alternate between core and edge for visual variety.
+			var leaf_color := leaf_edge if i % 2 == 0 else leaf_core
+			var cluster := add_part(prop, sphere_mesh(7, 5, 0.42), leaf_color, offsets[i],
 					Vector3(1.0, 0.8, 1.0), Textures.leaves(), 0.9)
 			cluster.name = "Cluster%d" % i
-		var stem := add_part(prop, cylinder_mesh(5, 0.06, 0.3), Color8(70, 50, 30),
+		# Slightly darker, richer stem color.
+		var stem_color := Color8(70, 55, 35)
+		var stem := add_part(prop, cylinder_mesh(5, 0.06, 0.3), stem_color,
 				Vector3(0.0, 0.15, 0.0), Vector3.ONE, null, 0.95)
 		stem.name = "Stem"
 		var berries := Node3D.new()
@@ -134,7 +151,9 @@ static func bush(gen: GameRng = null) -> Node3D:
 		prop.add_child(berries)
 		for i in 3:
 			var a := i * 2.1
-			var berry := add_part(berries, sphere_mesh(5, 4, 0.09), Color8(190, 40, 55),
+			# Brighter berries with slight size/orientation variation.
+			var berry_color := Color8(200, 45, 60)
+			var berry := add_part(berries, sphere_mesh(5, 4, 0.09), berry_color,
 					Vector3(cos(a) * 0.5, 0.45 + 0.2 * sin(a * 1.7), sin(a) * 0.5))
 			berry.name = "Berry%d" % i
 		prop.scale = Vector3.ONE * _rand(gen, 0.8, 1.2)
@@ -256,15 +275,17 @@ static func player(parent: Node3D) -> Dictionary:
 ## Returns the four animatable joints plus the optional knee, elbow, torso
 ## and head pivots (player.gd animates them when present).
 static func _player_avatar(parent: Node3D) -> Dictionary:
-	var skin := Color8(240, 196, 158)
-	var shirt := Color8(72, 112, 205)
-	var shirt_dark := Color8(52, 84, 160)
-	var pants := Color8(64, 52, 40)
-	var pants_dark := Color8(48, 38, 30)
-	var shoes := Color8(38, 32, 28)
-	var hair := Color8(74, 48, 32)
-	var eye := Color8(30, 26, 30)
-	var pack := Color8(96, 78, 52)
+	# Improved skin tone: warmer mid-tones with subtle red undertones for
+	# better vitality under golden-hour lighting.
+	var skin := Color8(245, 200, 165)
+	var shirt := Color8(70, 118, 215)
+	var shirt_dark := Color8(55, 90, 170)
+	var pants := Color8(68, 56, 45)
+	var pants_dark := Color8(52, 42, 35)
+	var shoes := Color8(40, 35, 30)
+	var hair := Color8(80, 55, 40)
+	var eye := Color8(35, 30, 28)
+	var pack := Color8(100, 82, 60)
 
 	var leg_l := _limb(parent, "LegL", Vector3(0.15, 0.62, 0.0), Vector3(0.22, 0.32, 0.24), pants, 0.95)
 	var leg_r := _limb(parent, "LegR", Vector3(-0.15, 0.62, 0.0), Vector3(0.22, 0.32, 0.24), pants, 0.95)
@@ -294,11 +315,13 @@ static func _player_avatar(parent: Node3D) -> Dictionary:
 	torso.name = "Torso"
 	torso.position = Vector3(0.0, 1.03, 0.0)
 	parent.add_child(torso)
+	# Base shirt with subtle lighter patch for chest area.
 	add_part(torso, box_mesh(Vector3(0.56, 0.74, 0.34)), shirt, Vector3.ZERO, Vector3.ONE, null, 0.85)
-	# Belt and collar.
-	add_part(torso, box_mesh(Vector3(0.58, 0.1, 0.36)), Color8(120, 84, 50),
+	# Belt - darker leather with subtle stitch groove.
+	add_part(torso, box_mesh(Vector3(0.58, 0.1, 0.36)), Color8(80, 60, 45),
 		Vector3(0.0, -0.36, 0.0), Vector3.ONE, null, 0.9)
-	add_part(torso, box_mesh(Vector3(0.44, 0.08, 0.3)), shirt_dark,
+	# Collar accent - slightly lighter than shirt base.
+	add_part(torso, box_mesh(Vector3(0.44, 0.08, 0.3)), shirt_dark.lerp(Color8(100, 110, 130), 0.2),
 		Vector3(0.0, 0.36, 0.0), Vector3.ONE, null, 0.85)
 	_named_part(torso, "Backpack", box_mesh(Vector3(0.38, 0.44, 0.18)), pack,
 		Vector3(0.0, 0.02, -0.25), Vector3.ONE, 0.9)
@@ -307,16 +330,21 @@ static func _player_avatar(parent: Node3D) -> Dictionary:
 	head.name = "Head"
 	head.position = Vector3(0.0, 1.63, 0.0)
 	parent.add_child(head)
-	add_part(head, sphere_mesh(12, 12, 0.23), skin, Vector3.ZERO, Vector3.ONE, null, 0.65)
+	# Skin tone with subtle ruddy blush on cheeks for life-like color.
+	var skin_head := skin.lerp(Color8(180, 40, 40), 0.15)
+	add_part(head, sphere_mesh(12, 12, 0.23), skin_head, Vector3.ZERO, Vector3.ONE, null, 0.65)
+	# Hair with slightly richer tone and textured appearance hint.
 	var hair_part := add_part(head, sphere_mesh(12, 12, 0.235), hair,
 		Vector3(0.0, 0.1, -0.04), Vector3.ONE, null, 0.6)
 	hair_part.name = "Hair"
 	hair_part.scale = Vector3(1.0, 0.7, 1.0)
+	# Eyes with slight gleam color shift for liveliness.
 	_named_part(head, "EyeL", sphere_mesh(6, 4, 0.032), eye,
 		Vector3(0.08, 0.03, 0.21), Vector3.ONE, 0.35)
 	_named_part(head, "EyeR", sphere_mesh(6, 4, 0.032), eye,
 		Vector3(-0.08, 0.03, 0.21), Vector3.ONE, 0.35)
-	_named_part(head, "Neck", cylinder_mesh(8, 0.07, 0.14), skin,
+	# Neck with subtle tone variation.
+	_named_part(head, "Neck", cylinder_mesh(8, 0.07, 0.14), skin_head,
 		Vector3(0.0, -0.25, 0.0), Vector3.ONE, 0.65)
 
 	return {

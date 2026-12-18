@@ -28,9 +28,17 @@ static var cache_dir := "user://texture_cache/v1/"
 static var _cache: Dictionary = {}
 
 
-## Terrain ground albedo.
+## Terrain ground albedo from HD CC0 PBR set, falling back to procedural.
 static func terrain_albedo() -> Texture2D:
-	return _texture("terrain_grass")
+	return _texture_hd("grass_ground")
+
+## Terrain normal map from HD CC0 PBR set.
+static func terrain_normal() -> Texture2D:
+	return _texture_hd("grass_ground_nor_gl")
+
+## Terrain roughness from HD CC0 PBR set.
+static func terrain_roughness() -> Texture2D:
+	return _texture_hd("grass_ground_rough")
 
 
 ## Tree bark.
@@ -61,6 +69,17 @@ static func procedural_texture(name: String) -> Texture2D:
 	var image := _paint(name)
 	image.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(image)
+	_cache[key] = texture
+	return texture
+
+## Load a texture from the HD CC0 PBR vault directory.
+static func _texture_hd(name: String) -> Texture2D:
+	var key := "hd:" + name
+	if _cache.has(key):
+		return _cache[key]
+	var texture := _load_png("res://assets/textures/hd/" + name + ".jpg")
+	if texture == null:
+		texture = procedural_texture(name)
 	_cache[key] = texture
 	return texture
 

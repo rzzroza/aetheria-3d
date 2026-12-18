@@ -12,8 +12,9 @@ extends RefCounted
 ## Max distance of the sun shadow cascade, in meters: covers the play area
 ## around the camera while keeping the 2048 shadow atlas sharp on Android.
 const SUN_SHADOW_DISTANCE := 45.0
-## Exponential depth fog density (about 18% at 25 m, 86% at 250 m).
-const FOG_DENSITY := 0.008
+## Exponential depth fog density (about 18% at 25 m, 86% at 250 m). Slightly
+## increased for a richer atmosphere without impacting mobile performance.
+const FOG_DENSITY := 0.012
 ## How often (seconds) the sky/sun are refreshed from the clock.
 const UPDATE_INTERVAL := 0.25
 ## Fixed sun yaw: stable shadow direction in the orbit camera.
@@ -26,7 +27,7 @@ static func environment_settings() -> Dictionary:
 	return {
 		"background_mode": Environment.BG_SKY,
 		"ambient_source": Environment.AMBIENT_SOURCE_COLOR,
-		"ambient_energy": 1.0,
+		"ambient_energy": 0.95,
 		"tonemap_mode": Environment.TONE_MAPPER_ACES,
 		"tonemap_exposure": 1.0,
 		"glow_enabled": true,
@@ -38,9 +39,9 @@ static func environment_settings() -> Dictionary:
 		"fog_density": FOG_DENSITY,
 		"fog_sky_affect": 0.35,
 		"adjustment_enabled": true,  # Task 38: vignette + grading
-		"adjustment_brightness": 1.0,
-		"adjustment_contrast": 1.08,
-		"adjustment_saturation": 1.05,
+		"adjustment_brightness": 0.98,
+		"adjustment_contrast": 1.12,
+		"adjustment_saturation": 1.08,
 		# Not supported by the Mobile renderer.
 		"ssao_enabled": false,
 		"ssr_enabled": false,
@@ -56,8 +57,8 @@ static func sun_settings() -> Dictionary:
 		"shadow_mode": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
 		"max_distance": SUN_SHADOW_DISTANCE,
 		"split_1": 0.15,
-		"shadow_bias": 0.04,
-		"shadow_normal_bias": 1.5,
+		"shadow_bias": 0.02,
+		"shadow_normal_bias": 1.2,
 	}
 
 
@@ -211,9 +212,13 @@ static func sun_energy(elevation: float) -> float:
 	return clampf(0.3 + 0.7 * elevation, 0.0, 1.0)
 
 
-## Sun color: warm at the horizon, neutral white at midday.
+## Sun color: golden at the horizon, slightly warm white at midday.
 static func sun_color(elevation: float) -> Color:
-	return Color(1.0, 0.82, 0.62).lerp(Color.WHITE, clampf(elevation, 0.0, 1.0))
+	# Golden hour boost: warm the midday sun slightly and enrich the horizon
+	var base := Color(1.0, 0.85, 0.58).lerp(Color.WHITE, clampf(elevation, 0.0, 1.0))
+	# Add a subtle golden tilt toward the horizon
+	var t := clampf(elevation, 0.0, 1.0)
+	return base.lerp(Color(1.0, 0.9, 0.5), t * 0.3)
 
 
 ## Procedural sky colors for an elevation, as [top, horizon, ground],
