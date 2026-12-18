@@ -10,7 +10,7 @@ import os
 import sys
 import urllib.request
 
-VAULT = "/root/rzzroza/1vs1/game3d/.vault"
+VAULT = "/root/projects/game3d/.vault"
 TARGET = 5 * 1024**3  # 5 GiB
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36"}
 API = "https://api.polyhaven.com"
