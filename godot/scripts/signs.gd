@@ -53,9 +53,9 @@ func tick(dt: float) -> void:
 	yrden_timer = maxf(yrden_timer - dt, 0.0)
 
 
-## Whether `sign` is off cooldown.
+## Whether `sign` is a real sign that is off cooldown.
 func ready(sign: int) -> bool:
-	return cooldowns.get(sign, 0.0) <= 0.0
+	return cooldowns.has(sign) and cooldowns[sign] <= 0.0
 
 
 ## Casts `sign` from `player_pos` facing `yaw`. Returns

@@ -75,3 +75,11 @@ func test_aard_pushes_the_shade_away() -> void:
 	var enemy := _shade(mgr, Vector3(0.0, 0.0, 2.0))
 	signs.cast(Signs.Sign.AARD, ORIGIN, 0.0, mgr)
 	check(enemy.pos.z > 2.0, "Aard pushes the shade along the facing direction")
+
+
+func test_unknown_sign_id_is_refused_not_crashing() -> void:
+	var signs := Signs.new()
+	var mgr := EnemyManager.new()
+	check(not signs.ready(99), "an unknown sign is never ready")
+	var result := signs.cast(99, ORIGIN, 0.0, mgr)
+	check(not bool(result["ok"]), "casting an unknown sign fails cleanly")

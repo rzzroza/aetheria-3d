@@ -170,3 +170,16 @@ func test_game_save_round_trip_keeps_the_contract_state() -> void:
 	check_eq(game.contracts.active_id, c["id"], "contract restored from the save file")
 	check_eq(game.contracts.progress, 1, "contract progress restored")
 	_cleanup()
+
+
+func test_restoring_a_finished_contract_drops_it() -> void:
+	var c := ContractSystem.new()
+	var id: String = c.board()[0]["id"]
+	c.accept(id)
+	var needed: int = c.active_contract()["needed"]
+	var restored := ContractSystem.new()
+	restored.from_save({"board_offset": 0, "active_id": id, "progress": needed})
+	check_eq(restored.active_id, "", "an already-complete contract is dropped")
+	check_eq(restored.progress, 0, "and its progress resets")
+	check_eq(restored.on_kill(int(c.contract(id)["monster_kind"])), {},
+		"so no reward is paid out on the next kill")

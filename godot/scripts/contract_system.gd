@@ -194,8 +194,13 @@ func from_save(data: Dictionary) -> void:
 	var c := contract(saved_id)
 	if c.is_empty():
 		return
-	active_id = saved_id
 	progress = clampi(int(data.get("progress", 0)), 0, int(c["needed"]))
+	# A save taken on the exact completing kill must not restore a contract
+	# that is already done: drop it instead of paying out on the next kill.
+	if progress < int(c["needed"]):
+		active_id = saved_id
+	else:
+		progress = 0
 
 
 func _on_board(contract_id: String) -> bool:
