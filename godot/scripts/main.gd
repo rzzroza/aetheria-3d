@@ -258,6 +258,13 @@ func _update_graphics(real_dt: float) -> void:
 func _refresh_ui() -> void:
 	ui.update_hud(game.player.stats, game.level, game.quests.tracker_text(),
 			game.time.clock_text(), game.prompt, game.gather_progress)
+	var active_contract := {}
+	for entry in game.contract_journal():
+		var c: Dictionary = entry
+		if c.get("active", false):
+			active_contract = c
+			break
+	ui.hud.update_journal(active_contract, game.companion.summary(), game.upgrades.to_save())
 	ui.set_vignette(game.vignette > 0.0)
 	# The banner fires once per level-up: Game's countdown starts at 2.5 s.
 	if game.banner > 0.0 and _last_banner <= 0.0:

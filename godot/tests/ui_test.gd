@@ -13,6 +13,7 @@ const UI_PATH := "res://scripts/ui.gd"
 const HUD_PARTS := [
 	"hp_bar", "hp_fill", "hunger_bar", "hunger_fill", "stamina_bar", "stamina_fill",
 	"xp_bar", "xp_fill", "prompt_label", "clock_label", "level_label", "quest_label",
+	"journal_label",
 	"vignette", "gather_bar", "gather_fill", "banner",
 ]
 
@@ -538,4 +539,116 @@ func test_minimap_is_built_and_toggleable() -> void:
 		check(not map.visible, "the minimap can be hidden")
 		map.toggle()
 		check(map.visible, "and shown again")
+	_free_ui(parent)
+
+# ---------------------------------------------------------------------------
+# Journal tracker line (contracts / companion / upgrades)
+# ---------------------------------------------------------------------------
+
+## A journal entry as ContractSystem.journal() would shape it.
+func _contract(active: bool, progress: int = 0, needed: int = 5) -> Dictionary:
+	return {
+		"id": "bayangan_keling",
+		"title": "Bayangan di Jembatan Keling",
+		"progress": progress,
+		"needed": needed,
+		"active": active,
+	}
+
+## A companion summary as CompanionSystem.summary() would shape it.
+func _companion(affinity: float) -> Dictionary:
+	return {"name": "Eleri", "affinity": affinity, "stage": 0, "following": true, "romanced": false}
+
+func test_journal_contract_line() -> void:
+	var parent := Control.new()
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	ui.hud.update_journal(_contract(true, 2, 5), {}, {})
+	check_eq(ui.hud.journal_label.text, "Kontrak: Bayangan di Jembatan Keling (2/5)",
+			"active contract shows title and progress")
+	_free_ui(parent)
+
+func test_journal_companion_fallback() -> void:
+	var parent := Control.new()
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	ui.hud.update_journal({}, _companion(42.0), {})
+	check_eq(ui.hud.journal_label.text, "Eleri: akrab 42", "no contract shows the companion line")
+	_free_ui(parent)
+
+func test_journal_contract_beats_companion() -> void:
+	var parent := Control.new()
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	ui.hud.update_journal(_contract(true, 1, 4), _companion(42.0), {})
+	check(ui.hud.journal_label.text.begins_with("Kontrak:"),
+			"the active contract has priority over the companion")
+	_free_ui(parent)
+
+func test_journal_upgrade_suffix() -> void:
+	var parent := Control.new()
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var upgrades := {"weapon": 2, "armor": 1}
+	ui.hud.update_journal({}, {}, upgrades)
+	check_eq(ui.hud.journal_label.text, "Pedang 2 | Armor 1", "upgrades-only line")
+	ui.hud.update_journal(_contract(true, 0, 2), _companion(10.0), upgrades)
+	check_eq(ui.hud.journal_label.text, "Kontrak: Bayangan di Jembatan Keling (0/2) | Pedang 2 | Armor 1",
+			"the upgrades are a suffix after the contract")
+	_free_ui(parent)
+
+func test_journal_empty_state() -> void:
+	var parent := Control.new()
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	ui.hud.update_journal(_contract(true, 1, 3), _companion(5.0), {"weapon": 1, "armor": 1})
+	ui.hud.update_journal({}, {}, {})
+	check_eq(ui.hud.journal_label.text, "", "nothing active clears the line")
+	_free_ui(parent)
+
+## Label that counts every text assignment, to prove the equality guard.
+class CountingLabel extends Label:
+	var writes := 0
+
+	func _set(property: StringName, value: Variant) -> bool:
+		if property == &"text":
+			writes += 1
+		return false
+
+func test_journal_skips_identical_updates() -> void:
+	var parent := Control.new()
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var counter := CountingLabel.new()
+	ui.hud.journal_label = counter
+	var contract := _contract(true, 3, 5)
+	var companion := _companion(20.0)
+	var upgrades := {"weapon": 1, "armor": 0}
+	ui.hud.update_journal(contract, companion, upgrades)
+	check_eq(counter.writes, 1, "the first update writes the label")
+	ui.hud.update_journal(contract, companion, upgrades)
+	check_eq(counter.writes, 1, "an identical update does not rewrite the label")
+	ui.hud.update_journal(contract, companion, {"weapon": 2, "armor": 0})
+	check_eq(counter.writes, 2, "a changed update writes again")
+	check_eq(counter.text, "Kontrak: Bayangan di Jembatan Keling (3/5) | Pedang 2 | Armor 0",
+			"the rewritten line carries the new suffix")
+	counter.free()
 	_free_ui(parent)

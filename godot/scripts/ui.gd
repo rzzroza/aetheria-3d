@@ -100,6 +100,8 @@ class Hud extends Control:
 	var clock_label: Label
 	var level_label: Label
 	var quest_label: Label
+	## Second tracker line: active contract or companion, plus upgrade tiers.
+	var journal_label: Label
 	var vignette: Control
 	var gather_bar: Control
 	var gather_fill: ColorRect
@@ -155,10 +157,11 @@ class Hud extends Control:
 		clock_label = _make_label(panel, "Clock", Vector2(232.0, 0.0), Vector2(180.0, 22.0))
 		level_label = _make_label(panel, "Level", Vector2(232.0, 22.0), Vector2(120.0, 22.0))
 		level_label.text = "Lv 1"
-		prompt_label = _make_label(panel, "Prompt", Vector2(0.0, 96.0), Vector2(420.0, 24.0))
-		quest_label = _make_label(panel, "Quest", Vector2(0.0, 144.0), Vector2(460.0, 22.0))
+		prompt_label = _make_label(panel, "Prompt", Vector2(0.0, 88.0), Vector2(420.0, 22.0))
+		quest_label = _make_label(panel, "Quest", Vector2(0.0, 128.0), Vector2(460.0, 20.0))
+		journal_label = _make_label(panel, "Journal", Vector2(0.0, 150.0), Vector2(460.0, 20.0))
 
-		var gather := _make_bar(panel, "GatherBar", Vector2(0.0, 122.0),
+		var gather := _make_bar(panel, "GatherBar", Vector2(0.0, 112.0),
 				Vector2(GameUI.GATHER_WIDTH, GameUI.GATHER_HEIGHT), GameUI.COLOR_GATHER)
 		gather_bar = gather[0]
 		gather_fill = gather[1]
@@ -185,6 +188,30 @@ class Hud extends Control:
 		prompt_label.text = prompt
 		gather_bar.visible = gather_progress > 0.0
 		_set_width(gather_fill, GameUI.GATHER_WIDTH, clampf(gather_progress, 0.0, 1.0))
+
+	## Formats the second tracker line: active contract (priority) or companion,
+	## plus the upgrade tiers as a short suffix. Only rewrites the label when the
+	## text actually changed (no per-frame churn).
+	func update_journal(contract: Dictionary, companion: Dictionary, upgrades: Dictionary) -> void:
+		var parts: Array[String] = []
+		if not contract.is_empty() and contract.has("title"):
+			parts.append("Kontrak: %s (%d/%d)" % [
+				str(contract.get("title", "")),
+				int(contract.get("progress", 0)),
+				int(contract.get("needed", 0)),
+			])
+		elif not companion.is_empty():
+			var name := str(companion.get("name", "Eleri"))
+			var affinity := int(companion.get("affinity", 0))
+			parts.append("%s: akrab %d" % [name, affinity])
+		if not upgrades.is_empty():
+			parts.append("Pedang %d | Armor %d" % [
+				int(upgrades.get("weapon", 0)),
+				int(upgrades.get("armor", 0)),
+			])
+		var text := " | ".join(parts)
+		if journal_label.text != text:
+			journal_label.text = text
 
 	## Shows `text` in the center banner; it hides itself after BANNER_SECONDS.
 	func show_banner(text: String) -> void:

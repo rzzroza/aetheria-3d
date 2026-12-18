@@ -121,3 +121,38 @@ func test_orbit_camera_helpers() -> void:
 ## Settings (volume, speed, sensitivity, invert-Y, quality) moved to
 ## menu.gd and are covered by menu_test.gd; main.gd only hosts the meta bar.
 
+
+## One refresh wires the contract journal, companion summary and upgrade
+## tiers into the HUD's second tracker line, with the contract first.
+func test_refresh_ui_feeds_the_journal_line() -> void:
+	var main = _new_main()
+	check(main != null, "main.gd must load")
+	if main == null:
+		return
+	if not _has(main, "_refresh_ui"):
+		main.free()
+		return
+	var ui_parent := Control.new()
+	var ui := GameUI.build(ui_parent)
+	var world_parent := Node3D.new()
+	var game := Game.new_game(world_parent, false)
+	game.save_path = "user://main_test_save.json"
+	main.game = game
+	main.ui = ui
+	main._refresh_ui()
+	check_eq(ui.hud.journal_label.text, "Eleri: akrab 0 | Pedang 0 | Armor 0",
+			"no contract: the companion line plus the zero upgrade tiers")
+	var first_id: String = game.contracts.board()[0]["id"]
+	check(game.accept_contract(first_id), "the first board contract can be accepted")
+	main._refresh_ui()
+	check(ui.hud.journal_label.text.begins_with("Kontrak: "),
+			"an active contract takes priority in the journal line")
+	check(ui.hud.journal_label.text.ends_with("| Pedang 0 | Armor 0"),
+			"the upgrade suffix stays after the contract")
+	game.upgrades.levels[GearUpgrades.Line.WEAPON] = 2
+	main._refresh_ui()
+	check(ui.hud.journal_label.text.contains("Pedang 2 | Armor 0"),
+			"a weapon tier shows in the suffix")
+	ui_parent.free()
+	world_parent.free()
+	main.free()
