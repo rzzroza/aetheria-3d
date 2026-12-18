@@ -48,6 +48,11 @@ class Enemy:
 	## Remaining seconds of the white hit flash.
 	var flash := 0.0
 	var bob := 0.0
+	## Short forward lunge after an attack (visual only, horizontal).
+	var lunge := 0.0
+	var lunge_dir := Vector3.ZERO
+	## Hurt wobble timer (visual only).
+	var hurt := 0.0
 
 
 ## Live shades, and the countdown to the next night spawn.
@@ -173,6 +178,10 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 			enemy.flash = maxf(enemy.flash - dt, 0.0)
 			var tint := clampf(enemy.flash / FLASH_SECS, 0.0, 1.0) * 0.9
 			enemy.body_mat.albedo_color = mix_color(enemy.body_color, Color.WHITE, tint)
+		if enemy.lunge > 0.0:
+			enemy.lunge = maxf(enemy.lunge - dt, 0.0)
+		if enemy.hurt > 0.0:
+			enemy.hurt = maxf(enemy.hurt - dt, 0.0)
 
 		var st := kind_stats(enemy.kind, day)
 		var dx := player_pos.x - enemy.pos.x
@@ -190,12 +199,22 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 			enemy.pos.z += dz * step
 		elif enemy.attack_cd <= 0.0:
 			enemy.attack_cd = ATTACK_INTERVAL
+			enemy.lunge = 0.18
+			var flat := Vector2(dx, dz).length()
+			enemy.lunge_dir = Vector3(dx / maxf(flat, 1e-4), 0.0, dz / maxf(flat, 1e-4))
 			on_hit_player.call(st["damage"])
 
 		var ground := World.terrain_height(enemy.pos.x, enemy.pos.z)
 		enemy.pos.y = ground + 0.75 + sin(enemy.bob) * 0.08
-		enemy.node.position = enemy.pos
-		enemy.node.rotation = Vector3(0.0, atan2(dx, dz), 0.0)
+		# Visual-only lunge: offset the node forward, never the authoritative pos.
+		var lunge_offset := Vector3.ZERO
+		if enemy.lunge > 0.0:
+			lunge_offset = enemy.lunge_dir * (enemy.lunge / 0.18) * 0.28
+		enemy.node.position = enemy.pos + lunge_offset
+		var wobble := 0.0
+		if enemy.hurt > 0.0:
+			wobble = sin(enemy.hurt * 55.0) * 0.18 * (enemy.hurt / 0.25)
+		enemy.node.rotation = Vector3(0.0, atan2(dx, dz), wobble)
 		i += 1
 
 	# Keep shades from stacking into one blob.
@@ -224,6 +243,7 @@ func damage_in_cone(player_pos: Vector3, player_yaw: float, range_m: float,
 		if cone_contains(player_pos, player_yaw, range_m, ATTACK_HALF_ANGLE, enemy.pos):
 			enemy.hp -= damage
 			enemy.flash = FLASH_SECS
+			enemy.hurt = 0.25
 			var away := enemy.pos - player_pos
 			var flat := Vector2(away.x, away.z).length()
 			if flat > 1e-4:

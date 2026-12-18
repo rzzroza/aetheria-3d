@@ -167,6 +167,54 @@ func test_limbs_swing_while_walking() -> void:
 	parent.free()
 
 
+func test_walk_cycle_bends_knees_and_elbows() -> void:
+	var parent := Node3D.new()
+	var player := Player.spawn(parent)
+	player.update(1.0 / 60.0, Vector3(0.0, 0.0, 1.0), false, false, [])
+	var knee_r := (player.get_node("LegR") as Node3D).get_node_or_null("Knee") as Node3D
+	var elbow_l := (player.get_node("ArmL") as Node3D).get_node_or_null("Elbow") as Node3D
+	check(knee_r != null, "the right leg has a knee joint")
+	check(elbow_l != null, "the left arm has an elbow joint")
+	if knee_r != null:
+		check(knee_r.rotation.x > 1e-4, "the trailing leg bends its knee, got %f" % knee_r.rotation.x)
+	if elbow_l != null:
+		check(elbow_l.rotation.x > 1e-4, "the swinging arm bends its elbow, got %f" % elbow_l.rotation.x)
+	# Standing still relaxes the joints.
+	player.update(1.0 / 60.0, Vector3.ZERO, false, false, [])
+	if knee_r != null:
+		check_almost(knee_r.rotation.x, 0.0, 1e-6, "the knee relaxes when idle")
+	if elbow_l != null:
+		check_almost(elbow_l.rotation.x, 0.0, 1e-6, "the elbow relaxes when idle")
+	parent.free()
+
+
+func test_idle_breathing_animates_the_torso() -> void:
+	var parent := Node3D.new()
+	var player := Player.spawn(parent)
+	var torso := player.get_node("Torso") as Node3D
+	var rest := torso.position.y
+	for i in 10:
+		player.update(0.1, Vector3.ZERO, false, false, [])
+	check(absf(torso.position.y - rest) > 1e-4,
+		"the torso breathes while idle: %f -> %f" % [rest, torso.position.y])
+	check(absf(torso.scale.y - 1.0) > 1e-4, "the chest expands while breathing")
+	parent.free()
+
+
+func test_attack_signal_fires_the_swing() -> void:
+	var parent := Node3D.new()
+	var player := Player.spawn(parent)
+	check(player.has_signal("attacked"), "Player exposes an attacked signal")
+	var count := [0]
+	if player.has_signal("attacked"):
+		player.attacked.connect(func() -> void: count[0] += 1)
+	check(player.try_attack(), "attack fires")
+	check_eq(count[0], 1, "the attack emits the attacked signal")
+	check(not player.try_attack(), "a second attack waits for the cooldown")
+	check_eq(count[0], 1, "no signal while cooling down")
+	parent.free()
+
+
 func test_large_dt_never_leaves_the_player_under_terrain() -> void:
 	var parent := Node3D.new()
 	var player := Player.spawn(parent)

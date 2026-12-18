@@ -1,5 +1,7 @@
 class_name Player
 extends Node3D
+
+signal attacked()
 ## Player avatar, movement simulation and survival stats, ported 1:1
 ## from src/player.rs. The simulation is manual (terrain snapping,
 ## gravity and circle push against world props), not Godot physics.
@@ -79,10 +81,19 @@ var _attack_cd := 0.0
 ## Remaining seconds of the attack swing animation.
 var _attack_anim := 0.0
 var _walk_phase := 0.0
+var _idle_phase := 0.0
 var _leg_l: Node3D
 var _leg_r: Node3D
 var _arm_l: Node3D
 var _arm_r: Node3D
+var _knee_l: Node3D
+var _knee_r: Node3D
+var _elbow_l: Node3D
+var _elbow_r: Node3D
+var _torso: Node3D
+var _head: Node3D
+var _torso_rest_y := 0.0
+var _torso_rest_scale := Vector3.ONE
 
 
 ## Creates the player avatar under `parent`, standing on the terrain at
@@ -103,6 +114,7 @@ func try_attack() -> bool:
 		return false
 	_attack_cd = ATTACK_COOLDOWN
 	_attack_anim = ATTACK_ANIM_TIME
+	attacked.emit()
 	return true
 
 
@@ -161,6 +173,31 @@ func update(dt: float, move_world: Vector3, sprint: bool, jump: bool, resources:
 	_leg_r.rotation.x = -s * swing
 	_arm_l.rotation.x = -s * swing * 0.8
 	_arm_r.rotation.x = s * swing * 0.8 + attack
+
+	# Knee/elbow bends follow the walk amplitude (zero when idle). The bend
+	# peaks on the back swing so the limb folds naturally.
+	var bend := 0.55 * swing
+	if _knee_l != null:
+		_knee_l.rotation.x = maxf(-s, 0.0) * bend
+	if _knee_r != null:
+		_knee_r.rotation.x = maxf(s, 0.0) * bend
+	if _elbow_l != null:
+		_elbow_l.rotation.x = maxf(s, 0.0) * bend * 0.7
+	if _elbow_r != null:
+		_elbow_r.rotation.x = maxf(-s, 0.0) * bend * 0.7
+
+	# Idle breathing: a slow torso lift/expand when standing still.
+	if _torso != null:
+		if moving:
+			_idle_phase = 0.0
+			_torso.position.y = _torso_rest_y
+			_torso.scale = _torso_rest_scale
+		else:
+			_idle_phase += dt
+			var breath := sin(_idle_phase * 2.2) * 0.012
+			_torso.position.y = _torso_rest_y + breath
+			_torso.scale = Vector3(_torso_rest_scale.x, _torso_rest_scale.y + breath * 0.25, _torso_rest_scale.z)
+	_animate_head(moving)
 	return speed
 
 
@@ -172,6 +209,24 @@ func _build_avatar() -> void:
 	_leg_r = joints["leg_r"] as Node3D
 	_arm_l = joints["arm_l"] as Node3D
 	_arm_r = joints["arm_r"] as Node3D
+	_knee_l = joints.get("knee_l") as Node3D
+	_knee_r = joints.get("knee_r") as Node3D
+	_elbow_l = joints.get("elbow_l") as Node3D
+	_elbow_r = joints.get("elbow_r") as Node3D
+	_torso = joints.get("torso") as Node3D
+	_head = joints.get("head") as Node3D
+	if _torso != null:
+		_torso_rest_y = _torso.position.y
+		_torso_rest_scale = _torso.scale
+
+
+func _animate_head(moving: bool) -> void:
+	if _head == null:
+		return
+	if moving:
+		_head.rotation.x = 0.0
+	else:
+		_head.rotation.x = sin(_idle_phase * 1.4) * 0.015
 
 
 # ---------------------------------------------------------------------------

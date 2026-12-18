@@ -28,6 +28,17 @@ func _first_mesh(node: Node) -> MeshInstance3D:
 	return null
 
 
+## First descendant named `part_name` anywhere below `node`, or null.
+func _find(node: Node, part_name: String) -> Node:
+	for child in node.get_children():
+		if str(child.name) == part_name:
+			return child
+		var nested := _find(child, part_name)
+		if nested != null:
+			return nested
+	return null
+
+
 func test_avatar_keeps_the_joint_contract() -> void:
 	var pair := _spawn_player()
 	var parent: Node3D = pair[0]
@@ -82,12 +93,12 @@ func test_limbs_have_hands_and_shoes() -> void:
 		var arm := player.get_node_or_null(arm_name) as Node3D
 		check(arm != null, "%s exists" % arm_name)
 		if arm != null:
-			check(arm.get_node_or_null("Hand") is MeshInstance3D, "%s has a hand" % arm_name)
+			check(_find(arm, "Hand") is MeshInstance3D, "%s has a hand" % arm_name)
 	for leg_name in ["LegL", "LegR"]:
 		var leg := player.get_node_or_null(leg_name) as Node3D
 		check(leg != null, "%s exists" % leg_name)
 		if leg != null:
-			check(leg.get_node_or_null("Shoe") is MeshInstance3D, "%s has a shoe" % leg_name)
+			check(_find(leg, "Shoe") is MeshInstance3D, "%s has a shoe" % leg_name)
 	parent.free()
 
 

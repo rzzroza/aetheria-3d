@@ -336,6 +336,33 @@ func test_spawns_keep_clear_of_the_player_at_world_edge() -> void:
 			parent.free()
 
 
+func test_attack_lunges_and_hit_wobbles() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(29)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	# In contact range the shade attacks, then lunges forward for a moment.
+	enemy.pos = Vector3(0.0, 0.0, 1.2)
+	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
+	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
+	var offset := Vector2(enemy.node.position.x - enemy.pos.x, enemy.node.position.z - enemy.pos.z).length()
+	check(offset > 0.01, "the attack lunges the visual forward (got %f)" % offset)
+	# A cone hit starts the flash and the hurt wobble.
+	enemy.pos = Vector3(0.0, 0.0, 2.0)
+	if _cone_hit(mgr, Vector3.ZERO, 0.0, 2.6, 1.0) == null:
+		parent.free()
+		return
+	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
+	check(absf(enemy.node.rotation.z) > 1e-4,
+		"the hit wobbles the silhouette (got %f)" % enemy.node.rotation.z)
+	check_almost(enemy.node.rotation.y, PI, 1e-4, "the wobble keeps the facing yaw")
+	parent.free()
+
+
 func test_elites_are_gold_and_tougher_from_day_three() -> void:
 	var noop := func(_dmg: float) -> void: pass
 	var parent := Node3D.new()

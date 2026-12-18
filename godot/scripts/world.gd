@@ -11,6 +11,15 @@ const WORLD_HALF := 80.0
 ## without breaking the mobile vertex budget (~37k vertices).
 const TERRAIN_SEGMENTS := 192
 
+## Decorative instance budgets. Repeated props are MultiMeshes, so the whole
+## dressing costs four draw calls regardless of these counts: 700 grass
+## tufts, 180 flowers, 18 cloud billboards and one water plane.
+const GRASS_COUNT := 700
+const FLOWER_COUNT := 180
+const CLOUD_COUNT := 18
+## Water fills the lowest basins only; the terrain minimum is around -0.7.
+const WATER_LEVEL := -0.6
+
 ## Gatherable world props.
 enum ResourceKind { TREE, ROCK, BUSH }
 
@@ -262,7 +271,120 @@ static func spawn_resources(parent: Node3D, rng: GameRng = null) -> Array:
 			parent.add_child(prop)
 			resources.append(ResourceNode.new(kind, prop, pos))
 			spawned += 1
+	_dress_terrain(parent, resources)
 	return resources
+
+
+# ---------------------------------------------------------------------------
+# Terrain dressing: grass, flowers, water and clouds
+# ---------------------------------------------------------------------------
+
+## Adds the cheap decorative layer under `parent`: a translucent water plane
+## in the low basins, MultiMesh grass and flowers on the height field, and
+## cloud billboards ringing the world. Uses its own RNG derived from the
+## spawned layout, so the gameplay RNG stream is untouched.
+static func _dress_terrain(parent: Node3D, resources: Array) -> void:
+	var dress := GameRng.new_seeded(_dressing_seed(resources))
+	_add_water(parent)
+	_scatter_ground(parent, "Grass", GRASS_COUNT, dress, _tuft_mesh(Color8(60, 130, 50)))
+	_scatter_ground(parent, "Flowers", FLOWER_COUNT, dress, _tuft_mesh(Color8(240, 210, 90)))
+	_add_clouds(parent, dress)
+
+
+## Render-only seed: a stable hash of the spawned resource layout, so the
+## same world seed dresses the same way without consuming gameplay draws.
+static func _dressing_seed(resources: Array) -> int:
+	var value := 0x51ED270B
+	for r: ResourceNode in resources:
+		value = (value * 33 + int(r.position.x * 1024.0) + int(r.position.z * 2048.0)) & 0x7FFFFFFF
+	return value
+
+
+## Flat translucent water plane at WATER_LEVEL, covering the world.
+static func _add_water(parent: Node3D) -> void:
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(WORLD_HALF * 2.0, WORLD_HALF * 2.0)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.15, 0.35, 0.6, 0.45)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.roughness = 0.15
+	mesh.material = material
+	var water := MeshInstance3D.new()
+	water.name = "Water"
+	water.mesh = mesh
+	water.position = Vector3(0.0, WATER_LEVEL, 0.0)
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(water)
+
+
+## Scatters `count` copies of `mesh` on dry terrain as one MultiMesh.
+static func _scatter_ground(parent: Node3D, node_name: String, count: int,
+		rng: GameRng, mesh: PrimitiveMesh) -> void:
+	var transforms: Array[Transform3D] = []
+	var limit := WORLD_HALF - 4.0
+	var attempts := 0
+	while transforms.size() < count and attempts < count * 20:
+		attempts += 1
+		var x := rng.range_f32(-limit, limit)
+		var z := rng.range_f32(-limit, limit)
+		var h := terrain_height(x, z)
+		if h <= WATER_LEVEL:
+			continue
+		var basis := Basis(Vector3.UP, rng.range_f32(0.0, TAU)).scaled(Vector3.ONE * rng.range_f32(0.7, 1.3))
+		transforms.append(Transform3D(basis, Vector3(x, h, z)))
+	_add_multimesh(parent, node_name, mesh, transforms)
+
+
+## A small three-sided tuft: the grass/flower billboard stand-in.
+static func _tuft_mesh(color: Color) -> PrimitiveMesh:
+	var mesh := Models.cone_mesh(3, 0.07, 0.3)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 1.0
+	mesh.material = material
+	return mesh
+
+
+## Cloud billboards on a high ring around the world.
+static func _add_clouds(parent: Node3D, rng: GameRng) -> void:
+	var transforms: Array[Transform3D] = []
+	for i in CLOUD_COUNT:
+		var angle := TAU * float(i) / CLOUD_COUNT + rng.range_f32(-0.08, 0.08)
+		var radius := rng.range_f32(28.0, 62.0)
+		var size := rng.range_f32(2.0, 4.5)
+		var basis := Basis(Vector3.UP, rng.range_f32(0.0, TAU)).scaled(
+			Vector3(size, size * 0.35, size * 0.7))
+		transforms.append(Transform3D(
+			basis, Vector3(sin(angle) * radius, rng.range_f32(16.0, 26.0), cos(angle) * radius)))
+	var mesh := Models.sphere_mesh(6, 4, 1.0)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.95, 0.95, 1.0, 0.85)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mesh.material = material
+	_add_multimesh(parent, "Clouds", mesh, transforms)
+
+
+## Packs `transforms` into one MultiMeshInstance3D named `node_name`.
+static func _add_multimesh(parent: Node3D, node_name: String, mesh: PrimitiveMesh,
+		transforms: Array[Transform3D]) -> void:
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = mesh
+	multimesh.instance_count = transforms.size()
+	for i in transforms.size():
+		multimesh.set_instance_transform(i, transforms[i])
+	var instance := MultiMeshInstance3D.new()
+	instance.name = node_name
+	instance.multimesh = multimesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Tests in headless Godot read positions back via metadata (dummy renderer
+	# does not round-trip MultiMesh instance transforms reliably).
+	var origins: Array[Vector3] = []
+	for t in transforms:
+		origins.append(t.origin)
+	instance.set_meta("origins", origins)
+	parent.add_child(instance)
 
 
 ## Advances respawn timers: depleted props are hidden, and grow back

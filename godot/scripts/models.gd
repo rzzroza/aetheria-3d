@@ -54,59 +54,89 @@ static func model_or(name: String, fallback: Callable) -> Node3D:
 # World resource props
 # ---------------------------------------------------------------------------
 
-## Tree prop: trunk plus two canopy cones. `gen` adds the per-instance color
-## and scale variation (and keeps the RNG stream identical to the original
-## primitive builder); without it the shapes use mid-range defaults.
+## Tree prop: a tapered trunk with branch stubs and a layered canopy.
+## `gen` adds the per-instance color and scale variation (and keeps the RNG
+## draw count identical to the original primitive builder); without it the
+## shapes use mid-range defaults. Branch stubs and the third canopy cluster
+## hang off the trunk/canopy meshes so the prop root keeps its three direct
+## mesh children (World's resource tests pin that layout).
 static func tree(gen: GameRng = null) -> Node3D:
 	return model_or("tree", func() -> Node3D:
 		var prop := Node3D.new()
 		prop.name = "Resource"
-		add_part(prop, cylinder_mesh(8, 0.22, 2.4), Color8(96, 66, 40),
-				Vector3(0.0, 1.2, 0.0), Vector3.ONE, Textures.bark(), 0.95)
-		add_part(prop, cone_mesh(10, 1.6, 2.4), _tree_green(_rand(gen, 0.85, 1.15)),
+		var trunk := add_part(prop, tapered_cylinder(8, 0.3, 0.14, 2.6), Color8(96, 66, 40),
+				Vector3(0.0, 1.3, 0.0), Vector3.ONE, Textures.bark(), 0.95)
+		trunk.name = "Trunk"
+		for i in 2:
+			var side := 1.0 if i == 0 else -1.0
+			var branch := add_part(trunk, cone_mesh(5, 0.09, 0.7), Color8(96, 66, 40),
+					Vector3(0.22 * side, 0.3 + i * 0.35, 0.04), Vector3.ONE, Textures.bark(), 0.95)
+			branch.name = "Branch%d" % i
+			branch.rotation.z = -0.9 * side
+		var canopy_a := add_part(prop, cone_mesh(10, 1.5, 2.2), _tree_green(_rand(gen, 0.85, 1.15)),
 				Vector3(0.0, 3.0, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
-		add_part(prop, cone_mesh(8, 1.1, 1.8), _tree_green(_rand(gen, 0.95, 1.25)),
-				Vector3(0.0, 4.1, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
+		canopy_a.name = "Canopy0"
+		var canopy_b := add_part(prop, cone_mesh(8, 1.1, 1.8), _tree_green(_rand(gen, 0.95, 1.25)),
+				Vector3(0.0, 4.0, 0.0), Vector3.ONE, Textures.leaves(), 0.9)
+		canopy_b.name = "Canopy1"
+		var canopy_c := add_part(canopy_a, cone_mesh(7, 0.8, 1.3), _tree_green(1.0),
+				Vector3(0.25, 0.9, 0.12), Vector3.ONE, Textures.leaves(), 0.9)
+		canopy_c.name = "Canopy2"
 		prop.scale = Vector3.ONE * _rand(gen, 0.85, 1.35)
 		return prop
 	)
 
 
-## Rock prop: a big squashed boulder plus a small satellite stone.
+## Rock prop: overlapping deformed boulders on a flat base, the biggest two
+## direct children (World's tests pin that) and a satellite boulder attached
+## to the second.
 static func rock(gen: GameRng = null) -> Node3D:
 	return model_or("rock", func() -> Node3D:
 		var prop := Node3D.new()
 		prop.name = "Resource"
 		var shade := _rand(gen, 0.4, 0.62)
-		add_part(
-			prop, sphere_mesh(8, 6, 0.9), _rock_grey(shade),
-			Vector3(0.0, 0.45, 0.0), Vector3(1.0, 0.65, 0.9), Textures.rock(), 0.8
+		var main := add_part(
+			prop, sphere_mesh(8, 6, 0.8), _rock_grey(shade),
+			Vector3(0.0, 0.52, 0.0), Vector3(1.1, 0.65, 0.95), Textures.rock(), 0.8
 		)
-		add_part(prop, sphere_mesh(6, 5, 0.45), _rock_grey(shade * 0.85),
-				Vector3(0.55, 0.25, 0.3), Vector3.ONE, Textures.rock(), 0.8)
+		main.name = "Boulder0"
+		var second := add_part(prop, sphere_mesh(7, 5, 0.55), _rock_grey(shade * 0.85),
+				Vector3(0.5, 0.34, 0.28), Vector3(0.9, 0.62, 1.0), Textures.rock(), 0.8)
+		second.name = "Boulder1"
+		var satellite := add_part(second, sphere_mesh(6, 4, 0.3), _rock_grey(shade * 0.75),
+				Vector3(0.35, 0.2, -0.3), Vector3.ONE, Textures.rock(), 0.8)
+		satellite.name = "Boulder2"
 		prop.scale = Vector3.ONE * _rand(gen, 0.7, 1.6)
 		return prop
 	)
 
 
-## Berry bush prop: a squashed leaf sphere with three berries on top.
+## Berry bush prop: three leaf clusters around a stem with berries nested
+## under one group (World's tests pin four direct mesh children).
 static func bush(gen: GameRng = null) -> Node3D:
 	return model_or("bush", func() -> Node3D:
 		var prop := Node3D.new()
 		prop.name = "Resource"
 		var g := _rand(gen, 0.8, 1.1)
 		var leaf := Color8(50, int(110.0 * g), 45)
-		var berry := Color8(190, 40, 55)
-		add_part(
-			prop, sphere_mesh(8, 6, 0.6), leaf,
-			Vector3(0.0, 0.4, 0.0), Vector3(1.1, 0.75, 1.0), Textures.leaves(), 0.9
-		)
+		var offsets := [
+			Vector3(-0.3, 0.35, 0.0), Vector3(0.3, 0.4, 0.1), Vector3(0.0, 0.55, -0.25),
+		]
+		for i in 3:
+			var cluster := add_part(prop, sphere_mesh(7, 5, 0.42), leaf, offsets[i],
+					Vector3(1.0, 0.8, 1.0), Textures.leaves(), 0.9)
+			cluster.name = "Cluster%d" % i
+		var stem := add_part(prop, cylinder_mesh(5, 0.06, 0.3), Color8(70, 50, 30),
+				Vector3(0.0, 0.15, 0.0), Vector3.ONE, null, 0.95)
+		stem.name = "Stem"
+		var berries := Node3D.new()
+		berries.name = "Berries"
+		prop.add_child(berries)
 		for i in 3:
 			var a := i * 2.1
-			add_part(
-				prop, sphere_mesh(5, 4, 0.09), berry,
-				Vector3(cos(a) * 0.5, 0.45 + 0.2 * sin(a * 1.7), sin(a) * 0.5)
-			)
+			var berry := add_part(berries, sphere_mesh(5, 4, 0.09), Color8(190, 40, 55),
+					Vector3(cos(a) * 0.5, 0.45 + 0.2 * sin(a * 1.7), sin(a) * 0.5))
+			berry.name = "Berry%d" % i
 		prop.scale = Vector3.ONE * _rand(gen, 0.8, 1.2)
 		return prop
 	)
@@ -116,25 +146,36 @@ static func bush(gen: GameRng = null) -> Node3D:
 # Buildings
 # ---------------------------------------------------------------------------
 
-## Campfire: six stones around three logs under a two-cone flame.
+## Campfire: eight stones stacked in two rings, two crossed logs and a flame
+## cone with a hot core. The root keeps eleven direct meshes (buildings_test
+## pins the Rust surface count), so the inner flame hangs off the outer one.
 static func campfire() -> Node3D:
 	return model_or("campfire", func() -> Node3D:
 		var root := Node3D.new()
 		root.name = "Campfire"
 		var stone := Color8(120, 118, 115)
-		for i in 6:
-			var a := i * TAU / 6.0
-			add_part(
+		for i in 8:
+			var ring := 0 if i < 5 else 1
+			var a := (i if ring == 0 else i - 5) * TAU / (5.0 if ring == 0 else 3.0) + ring * 0.6
+			var radius := 0.55 if ring == 0 else 0.4
+			var stone_part := add_part(
 				root, sphere_mesh(6, 5, 0.16), stone,
-				Vector3(cos(a) * 0.55, 0.1, sin(a) * 0.55), Vector3(1.0, 0.7, 1.0)
+				Vector3(cos(a) * radius, 0.1 + ring * 0.16, sin(a) * radius),
+				Vector3(1.0, 0.7, 1.0)
 			)
+			stone_part.name = "Stone%d" % i
 		var log_color := Color8(110, 74, 42)
-		for i in 3:
-			var a := i * TAU / 3.0
-			var log := add_part(root, cylinder_mesh(6, 0.08, 0.8), log_color, Vector3(0.0, 0.12, 0.0))
-			log.basis = Basis(Vector3(cos(a), 0.0, sin(a)).normalized(), 0.5)
-		add_part(root, cone_mesh(7, 0.28, 0.55), Color8(255, 140, 40), Vector3(0.0, 0.32, 0.0))
-		add_part(root, cone_mesh(6, 0.15, 0.4), Color8(255, 220, 90), Vector3(0.0, 0.42, 0.0))
+		for i in 2:
+			var a := 0.6 + i * 1.5
+			var log := add_part(root, cylinder_mesh(6, 0.08, 0.9), log_color, Vector3(0.0, 0.14, 0.0))
+			log.name = "Log%d" % i
+			log.basis = Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, PI * 0.5 - 0.12)
+		var flame := add_part(root, cone_mesh(7, 0.28, 0.55), Color8(255, 140, 40),
+				Vector3(0.0, 0.32, 0.0))
+		flame.name = "Flame0"
+		var core := add_part(flame, cone_mesh(6, 0.15, 0.4), Color8(255, 220, 90),
+				Vector3(0.0, 0.05, 0.0), Vector3(0.7, 0.7, 0.7))
+		core.name = "FlameCore"
 		return root
 	)
 
@@ -208,33 +249,46 @@ static func player(parent: Node3D) -> Dictionary:
 	return _player_avatar(parent)
 
 
-## The jointed primitive avatar: limbs hang off pivots at their joints so
-## rotating a pivot swings the limb; torso and head carry their own parts.
-## Cheap boxes/spheres only, but with hands, shoes, a neck and eyes so the
-## third-person silhouette reads as a character.
+## The jointed primitive avatar: articulated limbs (hip/knee, shoulder/elbow)
+## hang off pivots so rotating a pivot swings the segment; torso and head
+## carry their own parts. Cheap boxes/spheres only, but with hands, shoes,
+## hair and a backpack so the third-person silhouette reads as a character.
+## Returns the four animatable joints plus the optional knee, elbow, torso
+## and head pivots (player.gd animates them when present).
 static func _player_avatar(parent: Node3D) -> Dictionary:
 	var skin := Color8(240, 196, 158)
 	var shirt := Color8(72, 112, 205)
 	var shirt_dark := Color8(52, 84, 160)
 	var pants := Color8(64, 52, 40)
+	var pants_dark := Color8(48, 38, 30)
 	var shoes := Color8(38, 32, 28)
 	var hair := Color8(74, 48, 32)
 	var eye := Color8(30, 26, 30)
+	var pack := Color8(96, 78, 52)
 
-	var leg_l := _limb(parent, "LegL", Vector3(0.15, 0.66, 0.0), Vector3(0.22, 0.58, 0.24), pants, 0.95)
-	var leg_r := _limb(parent, "LegR", Vector3(-0.15, 0.66, 0.0), Vector3(0.22, 0.58, 0.24), pants, 0.95)
-	for leg in [leg_l, leg_r]:
-		_named_part(leg, "Shoe", box_mesh(Vector3(0.24, 0.12, 0.32)), shoes,
-			Vector3(0.0, -0.6, 0.04), Vector3.ONE, 0.8)
+	var leg_l := _limb(parent, "LegL", Vector3(0.15, 0.62, 0.0), Vector3(0.22, 0.32, 0.24), pants, 0.95)
+	var leg_r := _limb(parent, "LegR", Vector3(-0.15, 0.62, 0.0), Vector3(0.22, 0.32, 0.24), pants, 0.95)
+	var knee_l := _joint(leg_l, "Knee", Vector3(0.0, -0.32, 0.0))
+	var knee_r := _joint(leg_r, "Knee", Vector3(0.0, -0.32, 0.0))
+	for knee in [knee_l, knee_r]:
+		_named_part(knee, "Shin", box_mesh(Vector3(0.19, 0.26, 0.2)), pants_dark,
+			Vector3(0.0, -0.13, 0.0), Vector3.ONE, 0.95)
+		_named_part(knee, "Shoe", box_mesh(Vector3(0.24, 0.1, 0.32)), shoes,
+			Vector3(0.0, -0.24, 0.04), Vector3.ONE, 0.8)
 
-	var arm_l := _limb(parent, "ArmL", Vector3(0.39, 1.34, 0.0), Vector3(0.16, 0.56, 0.16), skin, 0.7)
-	var arm_r := _limb(parent, "ArmR", Vector3(-0.39, 1.34, 0.0), Vector3(0.16, 0.56, 0.16), skin, 0.7)
+	var arm_l := _limb(parent, "ArmL", Vector3(0.39, 1.34, 0.0), Vector3(0.16, 0.3, 0.16), skin, 0.7)
+	var arm_r := _limb(parent, "ArmR", Vector3(-0.39, 1.34, 0.0), Vector3(0.16, 0.3, 0.16), skin, 0.7)
+	var elbow_l := _joint(arm_l, "Elbow", Vector3(0.0, -0.3, 0.0))
+	var elbow_r := _joint(arm_r, "Elbow", Vector3(0.0, -0.3, 0.0))
+	for elbow in [elbow_l, elbow_r]:
+		_named_part(elbow, "Forearm", box_mesh(Vector3(0.13, 0.24, 0.13)), skin,
+			Vector3(0.0, -0.12, 0.0), Vector3.ONE, 0.7)
+		_named_part(elbow, "Hand", sphere_mesh(8, 6, 0.09), skin,
+			Vector3(0.0, -0.27, 0.0), Vector3.ONE, 0.7)
 	for arm in [arm_l, arm_r]:
-		# Short sleeve at the shoulder and a hand at the wrist.
-		_named_part(arm, "Sleeve", box_mesh(Vector3(0.2, 0.22, 0.2)), shirt,
-			Vector3(0.0, -0.1, 0.0), Vector3.ONE, 0.85)
-		_named_part(arm, "Hand", sphere_mesh(8, 6, 0.09), skin,
-			Vector3(0.0, -0.58, 0.0), Vector3.ONE, 0.7)
+		# Short sleeve at the shoulder.
+		_named_part(arm, "Sleeve", box_mesh(Vector3(0.2, 0.2, 0.2)), shirt,
+			Vector3(0.0, -0.08, 0.0), Vector3.ONE, 0.85)
 
 	var torso := Node3D.new()
 	torso.name = "Torso"
@@ -246,6 +300,8 @@ static func _player_avatar(parent: Node3D) -> Dictionary:
 		Vector3(0.0, -0.36, 0.0), Vector3.ONE, null, 0.9)
 	add_part(torso, box_mesh(Vector3(0.44, 0.08, 0.3)), shirt_dark,
 		Vector3(0.0, 0.36, 0.0), Vector3.ONE, null, 0.85)
+	_named_part(torso, "Backpack", box_mesh(Vector3(0.38, 0.44, 0.18)), pack,
+		Vector3(0.0, 0.02, -0.25), Vector3.ONE, 0.9)
 
 	var head := Node3D.new()
 	head.name = "Head"
@@ -254,6 +310,7 @@ static func _player_avatar(parent: Node3D) -> Dictionary:
 	add_part(head, sphere_mesh(12, 12, 0.23), skin, Vector3.ZERO, Vector3.ONE, null, 0.65)
 	var hair_part := add_part(head, sphere_mesh(12, 12, 0.235), hair,
 		Vector3(0.0, 0.1, -0.04), Vector3.ONE, null, 0.6)
+	hair_part.name = "Hair"
 	hair_part.scale = Vector3(1.0, 0.7, 1.0)
 	_named_part(head, "EyeL", sphere_mesh(6, 4, 0.032), eye,
 		Vector3(0.08, 0.03, 0.21), Vector3.ONE, 0.35)
@@ -262,10 +319,14 @@ static func _player_avatar(parent: Node3D) -> Dictionary:
 	_named_part(head, "Neck", cylinder_mesh(8, 0.07, 0.14), skin,
 		Vector3(0.0, -0.25, 0.0), Vector3.ONE, 0.65)
 
-	return {"leg_l": leg_l, "leg_r": leg_r, "arm_l": arm_l, "arm_r": arm_r}
+	return {
+		"leg_l": leg_l, "leg_r": leg_r, "arm_l": arm_l, "arm_r": arm_r,
+		"knee_l": knee_l, "knee_r": knee_r, "elbow_l": elbow_l, "elbow_r": elbow_r,
+		"torso": torso, "head": head,
+	}
 
 
-## One limb: a pivot at its joint with the box hanging below it.
+## One limb: a pivot at its joint with the upper segment hanging below it.
 static func _limb(parent: Node3D, joint_name: String, pivot: Vector3,
 		limb_size: Vector3, color: Color, roughness := 1.0) -> Node3D:
 	var joint := Node3D.new()
@@ -274,6 +335,15 @@ static func _limb(parent: Node3D, joint_name: String, pivot: Vector3,
 	parent.add_child(joint)
 	add_part(joint, box_mesh(limb_size), color,
 		Vector3(0.0, -limb_size.y / 2.0, 0.0), Vector3.ONE, null, roughness)
+	return joint
+
+
+## A named child pivot (knee, elbow) at `offset` from its limb joint.
+static func _joint(parent: Node3D, joint_name: String, offset: Vector3) -> Node3D:
+	var joint := Node3D.new()
+	joint.name = joint_name
+	joint.position = offset
+	parent.add_child(joint)
 	return joint
 
 
@@ -317,17 +387,105 @@ static func enemy(kind: int, body_mat: StandardMaterial3D = null, eye := Color.W
 		return glb
 	var node := Node3D.new()
 	node.name = "Shade"
-	var body := _part_node(sphere_mesh(12, 6, 0.55, 0.85), mat)
+	match kind:
+		1:  # EnemyKind.SWIFT: a lean quadruped fox.
+			_enemy_swift(node, mat, eye)
+		2:  # EnemyKind.BRUTE: a hulking golem with fists.
+			_enemy_brute(node, mat, eye)
+		_:  # EnemyKind.SHADE: a wraith with tail wisps.
+			_enemy_shade(node, mat, eye)
+	return node
+
+
+## Wraith silhouette: a stretched ghost body, trailing wisps and glowing eyes.
+static func _enemy_shade(node: Node3D, mat: StandardMaterial3D, eye: Color) -> void:
+	var body := _part_node(sphere_mesh(10, 6, 0.5, 1.35), mat)
 	body.name = "Body"
 	node.add_child(body)
+	for i in 3:
+		var wisp := _part_node(cone_mesh(5, 0.16 - i * 0.03, 0.5 + i * 0.15),
+			_tint_mat(mat.albedo_color, 0.8))
+		wisp.name = "Wisp%d" % i
+		wisp.position = Vector3((i - 1) * 0.18, -0.55 - i * 0.12, 0.04 * i)
+		wisp.rotation.z = (i - 1) * 0.25
+		node.add_child(wisp)
+	_enemy_eyes(node, eye, 0.15, 0.12, 0.38)
+
+
+## Fox silhouette: a long body on four legs, ears, snout and a tail.
+static func _enemy_swift(node: Node3D, mat: StandardMaterial3D, eye: Color) -> void:
+	var body := _part_node(sphere_mesh(8, 5, 0.4), mat)
+	body.name = "Body"
+	body.scale = Vector3(0.8, 0.7, 1.6)
+	node.add_child(body)
+	var fur := _tint_mat(mat.albedo_color, 0.7)
+	for i in 4:
+		var leg := _part_node(box_mesh(Vector3(0.1, 0.4, 0.1)), fur)
+		leg.name = "Leg%d" % i
+		leg.position = Vector3(0.22 if i % 2 == 0 else -0.22, -0.35, 0.35 if i < 2 else -0.35)
+		node.add_child(leg)
+	var snout := _part_node(cone_mesh(5, 0.14, 0.4), fur)
+	snout.name = "Snout0"
+	snout.rotation.x = PI * 0.5
+	snout.position = Vector3(0.0, 0.05, 0.7)
+	node.add_child(snout)
+	for i in 2:
+		var ear := _part_node(cone_mesh(4, 0.08, 0.22), fur)
+		ear.name = "Ear%d" % i
+		ear.position = Vector3(0.15 if i == 0 else -0.15, 0.32, 0.15)
+		node.add_child(ear)
+	var tail := _part_node(cone_mesh(5, 0.14, 0.6), fur)
+	tail.name = "Tail0"
+	tail.rotation.x = -PI * 0.5
+	tail.position = Vector3(0.0, 0.05, -0.7)
+	node.add_child(tail)
+	_enemy_eyes(node, eye, 0.12, 0.12, 0.55)
+
+
+## Golem silhouette: a heavy body, a small head, two fists and stump legs.
+static func _enemy_brute(node: Node3D, mat: StandardMaterial3D, eye: Color) -> void:
+	var body := _part_node(sphere_mesh(6, 4, 0.55), mat)
+	body.name = "Body"
+	body.scale = Vector3(1.2, 1.1, 0.9)
+	node.add_child(body)
+	var stone := _tint_mat(mat.albedo_color, 0.75)
+	var head := _part_node(sphere_mesh(6, 4, 0.26), stone)
+	head.name = "Head"
+	head.position = Vector3(0.0, 0.6, 0.05)
+	node.add_child(head)
+	for i in 2:
+		var side := 1.0 if i == 0 else -1.0
+		var fist := _part_node(sphere_mesh(5, 4, 0.24), stone)
+		fist.name = "Fist%d" % i
+		fist.position = Vector3(0.55 * side, -0.05, 0.2)
+		node.add_child(fist)
+		var leg := _part_node(box_mesh(Vector3(0.2, 0.4, 0.2)), _tint_mat(mat.albedo_color, 0.6))
+		leg.name = "Leg%d" % i
+		leg.position = Vector3(0.22 * side, -0.55, 0.0)
+		node.add_child(leg)
+	_enemy_eyes(node, eye, 0.1, 0.65, 0.28)
+
+
+## Two glowing eyes, named for the Body/EyeL/EyeR contract.
+static func _enemy_eyes(node: Node3D, eye: Color, x: float, y: float, z: float) -> void:
 	for side in [1.0, -1.0]:
 		var eye_mat := StandardMaterial3D.new()
 		eye_mat.albedo_color = eye
+		eye_mat.emission_enabled = true
+		eye_mat.emission = eye
+		eye_mat.emission_energy_multiplier = 2.0
 		var eye_node := _part_node(sphere_mesh(6, 4, 0.09, 1.0), eye_mat)
 		eye_node.name = "EyeR" if side > 0.0 else "EyeL"
-		eye_node.position = Vector3(0.17 * side, 0.18, 0.42)
+		eye_node.position = Vector3(x * side, y, z)
 		node.add_child(eye_node)
-	return node
+
+
+## A darker/lighter copy of a base color for silhouette secondary parts.
+static func _tint_mat(color: Color, factor: float) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(color.r * factor, color.g * factor, color.b * factor, color.a)
+	material.roughness = 0.9
+	return material
 
 
 ## Puts `material` over every mesh under `node` (hit flash on GLB models).
@@ -385,6 +543,17 @@ static func cylinder_mesh(segments: int, radius: float, height: float) -> Cylind
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = segments
+	mesh.rings = 1
+	return mesh
+
+
+## A cylinder that narrows from `bottom` to `top` (tree trunks, branches).
+static func tapered_cylinder(segments: int, bottom: float, top: float, height: float) -> CylinderMesh:
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = bottom
+	mesh.top_radius = top
 	mesh.height = height
 	mesh.radial_segments = segments
 	mesh.rings = 1
