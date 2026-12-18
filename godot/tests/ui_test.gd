@@ -652,3 +652,118 @@ func test_journal_skips_identical_updates() -> void:
 			"the rewritten line carries the new suffix")
 	counter.free()
 	_free_ui(parent)
+
+
+# ---------------------------------------------------------------------------
+# Dialogue overlay
+# ---------------------------------------------------------------------------
+
+
+## A DialogueSystem.current() view with one choice per `choices` entry.
+func _dialogue_view(speaker: String, text: String, choices: Array) -> Dictionary:
+	var list: Array = []
+	for choice_text in choices:
+		list.append({"text": choice_text, "next": ""})
+	return {"speaker": speaker, "text": text, "choices": list}
+
+
+func test_dialogue_overlay_builds_hidden_and_touch_sized() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var overlay = ui.get("dialogue_overlay")
+	check(overlay != null, "GameUI must expose the dialogue overlay")
+	if overlay == null:
+		_free_ui(parent)
+		return
+	check(not overlay.visible, "the dialogue overlay starts hidden")
+	check(overlay.speaker_label is Label, "the card has a speaker label")
+	check(overlay.text_label is Label, "the card has a text label")
+	check_eq(overlay.choice_buttons.size(), 4, "up to four choice buttons")
+	for i in overlay.choice_buttons.size():
+		var button: Button = overlay.choice_buttons[i]
+		check(button is Button, "choice %d is a Button" % i)
+		check(not button.visible, "choice %d starts hidden" % i)
+		check(button.disabled, "choice %d starts disabled" % i)
+		check(button.size.y >= 44.0, "choice %d is a touch target" % i)
+	_free_ui(parent)
+
+
+func test_show_dialogue_fills_the_card() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	ui.show_dialogue(_dialogue_view("Eleri", "Ada yang ingin kau tanyakan?",
+			["Apa kabar?", "Ceritakan soal bayangan."]))
+	var overlay = ui.dialogue_overlay
+	check(overlay.visible, "show_dialogue shows the card")
+	check_eq(overlay.speaker_label.text, "Eleri", "the speaker is filled")
+	check_eq(overlay.text_label.text, "Ada yang ingin kau tanyakan?", "the line is filled")
+	check(overlay.choice_buttons[0].visible and not overlay.choice_buttons[0].disabled,
+			"the first choice is pressable")
+	check_eq(overlay.choice_buttons[0].text, "Apa kabar?", "the first choice carries its text")
+	check_eq(overlay.choice_buttons[1].text, "Ceritakan soal bayangan.",
+			"the second choice carries its text")
+	check(not overlay.choice_buttons[2].visible, "unused choice buttons stay hidden")
+	# A shorter node hides the rows the previous one left visible.
+	ui.show_dialogue(_dialogue_view("Eleri", "Hati-hati di luar.", ["Sampai jumpa."]))
+	check_eq(overlay.text_label.text, "Hati-hati di luar.", "the line is replaced")
+	check(not overlay.choice_buttons[1].visible, "stale choice rows are hidden")
+	check(overlay.choice_buttons[1].disabled, "hidden choice rows are disabled")
+	# An empty view means the dialogue is over.
+	ui.show_dialogue({})
+	check(not overlay.visible, "an empty view hides the card")
+	_free_ui(parent)
+
+
+func test_dialogue_choice_buttons_emit_the_signal() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var picked: Array = []
+	ui.dialogue_choice.connect(func(index: int) -> void: picked.append(index))
+	ui.show_dialogue(_dialogue_view("Eleri", "Pilih.", ["Satu", "Dua", "Tiga"]))
+	ui.dialogue_overlay.choice_buttons[1].pressed.emit()
+	check_eq(picked, [1], "pressing choice 1 emits index 1")
+	ui.dialogue_overlay.choice_buttons[2].pressed.emit()
+	check_eq(picked, [1, 2], "each visible button maps to its index")
+	ui.dialogue_overlay.choice_buttons[3].pressed.emit()
+	check_eq(picked, [1, 2], "a hidden choice button emits nothing")
+	_free_ui(parent)
+
+
+func test_dialogue_keeps_text_when_hidden_and_skips_identical_rewrites() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var view := _dialogue_view("Eleri", "Aku di sini bila kau butuh.", ["Baik."])
+	var counter := CountingLabel.new()
+	ui.dialogue_overlay.text_label = counter
+	ui.show_dialogue(view)
+	check_eq(counter.writes, 1, "the first view writes the line")
+	ui.show_dialogue(view)
+	check_eq(counter.writes, 1, "an identical view does not rewrite the line")
+	ui.hide_dialogue()
+	check(not ui.dialogue_overlay.visible, "hide_dialogue hides the card")
+	check_eq(counter.text, "Aku di sini bila kau butuh.", "hiding keeps the last line")
+	ui.show_dialogue(view)
+	check(ui.dialogue_overlay.visible, "the same view shows the card again")
+	check_eq(counter.writes, 1, "re-showing unchanged text does not rewrite it")
+	counter.free()
+	_free_ui(parent)

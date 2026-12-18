@@ -156,3 +156,89 @@ func test_refresh_ui_feeds_the_journal_line() -> void:
 	ui_parent.free()
 	world_parent.free()
 	main.free()
+
+
+# ---------------------------------------------------------------------------
+# Dialogue and gear shortcuts (HUD wiring)
+# ---------------------------------------------------------------------------
+
+
+## A Main wired to a real UI and a fresh headless world, never added to the
+## tree: [main, ui, game, ui_parent, world_parent].
+func _wired_main() -> Array:
+	var main = _new_main()
+	if main == null:
+		return [null, null, null, null, null]
+	var ui_parent := Control.new()
+	var ui := GameUI.build(ui_parent)
+	var world_parent := Node3D.new()
+	var game := Game.new_game(world_parent, false)
+	main.game = game
+	main.ui = ui
+	main._build_meta_bar()
+	# _ready() does this wiring in the real scene; the test builds it by hand.
+	ui.dialogue_choice.connect(main._on_dialogue_choice)
+	return [main, ui, game, ui_parent, world_parent]
+
+
+## Frees everything _wired_main() created.
+func _free_wired(wired: Array) -> void:
+	wired[3].free()
+	wired[4].free()
+	wired[0].free()
+
+
+func test_talk_button_opens_the_eleri_dialogue() -> void:
+	var wired := _wired_main()
+	check(wired[0] != null, "main.gd must load")
+	if wired[0] == null:
+		return
+	var main = wired[0]
+	var ui: GameUI = wired[1]
+	var game: Game = wired[2]
+	check(main.talk_button != null, "Main exposes the talk button")
+	check(main.upgrade_button != null, "Main exposes the upgrade button")
+	if main.talk_button == null:
+		_free_wired(wired)
+		return
+	main.talk_button.pressed.emit()
+	check(ui.dialogue_overlay.visible, "the talk button opens the dialogue card")
+	check_eq(ui.dialogue_overlay.speaker_label.text, "Eleri", "the card shows Eleri")
+	check(ui.dialogue_overlay.choice_buttons[0].visible, "the first choice is shown")
+	# Route: "Apa kabar?" -> "Ceritakan lebih lanjut." (give_affinity:2, end).
+	ui.dialogue_overlay.choice_buttons[0].pressed.emit()
+	check_eq(ui.dialogue_overlay.text_label.text,
+			"Aku baik-baik saja. Kadang aku merindukan menara.",
+			"choosing follows the route")
+	ui.dialogue_overlay.choice_buttons[0].pressed.emit()
+	check(not ui.dialogue_overlay.visible, "the card hides when the dialogue ends")
+	check_almost(game.companion.affinity, 2.0, 0.01,
+			"the terminal effect is applied on the last transition")
+	_free_wired(wired)
+
+
+func test_upgrade_button_buys_the_weapon_line() -> void:
+	var wired := _wired_main()
+	check(wired[0] != null, "main.gd must load")
+	if wired[0] == null:
+		return
+	var main = wired[0]
+	var ui: GameUI = wired[1]
+	var game: Game = wired[2]
+	check(main.upgrade_button != null, "Main exposes the upgrade button")
+	if main.upgrade_button == null:
+		_free_wired(wired)
+		return
+	game.inventory.add(Inventory.ItemId.ESSENCE, 2)
+	game.inventory.add(Inventory.ItemId.WOOD, 5)
+	main.upgrade_button.pressed.emit()
+	check_eq(int(game.upgrades.levels[GearUpgrades.Line.WEAPON]), 1,
+			"the button buys a weapon tier")
+	check_eq(int(game.upgrades.levels[GearUpgrades.Line.ARMOR]), 0,
+			"the armor line is untouched")
+	check(ui.hud.journal_label.text.contains("Pedang 1"),
+			"the journal line shows the new tier")
+	main.upgrade_button.pressed.emit()
+	check_eq(int(game.upgrades.levels[GearUpgrades.Line.WEAPON]), 1,
+			"without materials nothing is bought")
+	_free_wired(wired)

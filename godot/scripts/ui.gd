@@ -14,6 +14,10 @@ extends Control
 ##
 ## No emoji: the Android default font does not render them.
 
+## Emitted when a dialogue choice button is pressed, with the 0-based index
+## of the visible choice (the order DialogueSystem.current() returned).
+signal dialogue_choice(index: int)
+
 # Bar geometry, matching the Rust HUD (ui.rs BAR_WIDTH/BAR_HEIGHT/GATHER_WIDTH).
 const BAR_WIDTH := 220.0
 const BAR_HEIGHT := 14.0
@@ -77,6 +81,17 @@ const HOTBAR_BOTTOM_MARGIN := 72.0
 
 const COLOR_SLOT_BG := Color8(20, 20, 28)
 const COLOR_SLOT_SELECTED := Color8(90, 78, 34)
+
+## Dialogue card geometry: a bottom-center card above the hotbar, with up to
+## four touch-sized choice rows.
+const DIALOGUE_WIDTH := 560.0
+const DIALOGUE_HEIGHT := 280.0
+## Distance from the bottom edge to the card (the hotbar tops out at 116).
+const DIALOGUE_BOTTOM_OFFSET := 128.0
+const DIALOGUE_MAX_CHOICES := 4
+const DIALOGUE_CHOICE_HEIGHT := 44.0
+const DIALOGUE_CHOICE_STEP := 48.0
+const COLOR_DIALOGUE_BG := Color(0.02, 0.02, 0.05, 0.85)
 
 ## Readable on a phone in landscape.
 const FONT_SIZE := 18
@@ -544,6 +559,120 @@ class Hotbar extends Control:
 		return label
 
 
+## Bottom-center dialogue card: speaker, line and up to four choice buttons,
+## built once and only visible while a dialogue runs. Pressing a choice emits
+## choice_pressed; main.gd routes it to Game.dialogue_choose and feeds the next
+## view back in. Texts are written only when they change, so an unchanged view
+## never triggers a relayout.
+class DialogueOverlay extends Control:
+	## Emitted with the 0-based index of the pressed visible choice.
+	signal choice_pressed(index: int)
+
+	var backdrop: ColorRect
+	var speaker_label: Label
+	var text_label: Label
+	## One button per possible choice; extras are hidden and disabled.
+	var choice_buttons: Array[Button] = []
+
+	## Builds the card under `parent`; it starts hidden.
+	func build(parent: Control) -> void:
+		name = "DialogueOverlay"
+		anchor_left = 0.5
+		anchor_right = 0.5
+		anchor_top = 1.0
+		anchor_bottom = 1.0
+		offset_left = -GameUI.DIALOGUE_WIDTH / 2.0
+		offset_right = GameUI.DIALOGUE_WIDTH / 2.0
+		offset_top = -(GameUI.DIALOGUE_BOTTOM_OFFSET + GameUI.DIALOGUE_HEIGHT)
+		offset_bottom = -GameUI.DIALOGUE_BOTTOM_OFFSET
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+		backdrop = ColorRect.new()
+		backdrop.name = "Backdrop"
+		backdrop.color = GameUI.COLOR_DIALOGUE_BG
+		backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(backdrop)
+
+		var inner_width := GameUI.DIALOGUE_WIDTH - 24.0
+		speaker_label = _make_label(self, "Speaker", Vector2(12.0, 6.0),
+				Vector2(inner_width, 24.0))
+		speaker_label.add_theme_color_override("font_color", GameUI.COLOR_BANNER)
+		text_label = _make_label(self, "Text", Vector2(12.0, 32.0),
+				Vector2(inner_width, 48.0))
+		text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+		for i in GameUI.DIALOGUE_MAX_CHOICES:
+			var button := Button.new()
+			button.name = "Choice%d" % i
+			button.position = Vector2(12.0, 88.0 + float(i) * GameUI.DIALOGUE_CHOICE_STEP)
+			button.size = Vector2(inner_width, GameUI.DIALOGUE_CHOICE_HEIGHT)
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.focus_mode = Control.FOCUS_NONE
+			button.visible = false
+			button.disabled = true
+			button.pressed.connect(_on_choice_pressed.bind(i))
+			add_child(button)
+			choice_buttons.append(button)
+
+		parent.add_child(self)
+
+	## Fills the card from a DialogueSystem.current() view and shows it; an
+	## empty view counts as the end of the dialogue and hides it.
+	func show_view(view: Dictionary) -> void:
+		if view.is_empty():
+			hide_view()
+			return
+		visible = true
+		var speaker := str(view.get("speaker", ""))
+		if speaker_label.text != speaker:
+			speaker_label.text = speaker
+		var line := str(view.get("text", ""))
+		if text_label.text != line:
+			text_label.text = line
+		var choices: Array = view.get("choices", [])
+		for i in choice_buttons.size():
+			var button := choice_buttons[i]
+			var shown := i < choices.size()
+			button.visible = shown
+			button.disabled = not shown
+			if not shown:
+				continue
+			var label := str(choices[i].get("text", ""))
+			if button.text != label:
+				button.text = label
+
+	## Hides the card; the last line stays in the labels so a closing node can
+	## still be read.
+	func hide_view() -> void:
+		visible = false
+
+	## Only a visible, enabled row may ask for a choice.
+	func _on_choice_pressed(index: int) -> void:
+		if index < 0 or index >= choice_buttons.size():
+			return
+		var button := choice_buttons[index]
+		if not button.visible or button.disabled:
+			return
+		choice_pressed.emit(index)
+
+	## One text line on the card, outlined so it reads over any scene.
+	static func _make_label(parent: Control, label_name: String, pos: Vector2,
+			label_size: Vector2) -> Label:
+		var label := Label.new()
+		label.name = label_name
+		label.position = pos
+		label.size = label_size
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.add_theme_font_size_override("font_size", GameUI.FONT_SIZE)
+		label.add_theme_color_override("font_color", GameUI.COLOR_TEXT)
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		label.add_theme_constant_override("outline_size", 4)
+		parent.add_child(label)
+		return label
+
+
 const MinimapScript = preload("res://scripts/minimap.gd")
 
 var hud: Hud
@@ -553,6 +682,8 @@ var hotbar: Hotbar
 var minimap: Control
 ## Top-right "Craft" button that opens and closes the craft panel.
 var craft_button: Button
+## Bottom-center dialogue card, built once and shown only during a dialogue.
+var dialogue_overlay: DialogueOverlay
 
 
 ## Builds the HUD, craft panel, hotbar and Craft button under `parent`
@@ -582,6 +713,11 @@ static func build(parent: Control) -> GameUI:
 	ui.craft_button.offset_bottom = GameUI.MARGIN_TOP + GameUI.CRAFT_BUTTON_HEIGHT
 	ui.craft_button.pressed.connect(ui.craft_panel.toggle)
 	ui.add_child(ui.craft_button)
+	# The dialogue card is built last so it draws above the craft panel.
+	ui.dialogue_overlay = DialogueOverlay.new()
+	ui.dialogue_overlay.build(ui)
+	ui.dialogue_overlay.choice_pressed.connect(
+		func(index: int) -> void: ui.dialogue_choice.emit(index))
 	parent.add_child(ui)
 	return ui
 
@@ -608,6 +744,17 @@ func show_banner(text: String) -> void:
 	hud.show_banner(text)
 
 
+## Shows the dialogue card for a DialogueSystem.current() view (speaker, text
+## and up to four choices).
+func show_dialogue(view: Dictionary) -> void:
+	dialogue_overlay.show_view(view)
+
+
+## Hides the dialogue card; the last line stays readable in its labels.
+func hide_dialogue() -> void:
+	dialogue_overlay.hide_view()
+
+
 ## Keeps the HUD, craft panel/button and hotbar inside the device safe area
 ## (notch, rounded corners, system bars). Insets are in UI pixels:
 ## x = left, y = top, z = right, w = bottom. The vignette stays full-screen.
@@ -620,6 +767,9 @@ func set_safe_area(insets: Vector4i) -> void:
 	craft_button.offset_right = -16.0 - float(insets.z)
 	hotbar.offset_top = -(HOTBAR_BOTTOM_MARGIN + float(insets.w))
 	hotbar.offset_bottom = -(HOTBAR_BOTTOM_MARGIN + float(insets.w)) + SLOT_SIZE
+	# The dialogue card sits above the safe-area-shifted hotbar.
+	dialogue_overlay.offset_top = -(DIALOGUE_BOTTOM_OFFSET + DIALOGUE_HEIGHT + float(insets.w))
+	dialogue_overlay.offset_bottom = -(DIALOGUE_BOTTOM_OFFSET + float(insets.w))
 	minimap.set_safe_area(insets)
 	# Keep the open craft panel above the safe-area-shifted hotbar.
 	var available := DESIGN_HEIGHT - (CRAFT_PANEL_POS.y + float(insets.y)) \

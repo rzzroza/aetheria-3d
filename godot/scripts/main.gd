@@ -37,6 +37,9 @@ const SFX := {
 	&"hurt": SoundBank.Sfx.HURT,
 	&"levelup": SoundBank.Sfx.LEVELUP,
 	&"craft": SoundBank.Sfx.CRAFT,
+	&"dialogue_open": SoundBank.Sfx.DIALOGUE_OPEN,
+	&"dialogue_choice": SoundBank.Sfx.DIALOGUE_CHOICE,
+	&"upgrade": SoundBank.Sfx.UPGRADE,
 }
 
 ## Meta bar geometry (top-right, below the Craft button): one row of
@@ -46,6 +49,11 @@ const META_BAR_TOP := 72.0
 const META_BAR_WIDTH := 250.0
 const META_BAR_HEIGHT := 48.0
 const META_BUTTON_SIZE := Vector2(72.0, 48.0)
+
+## Action bar (talk, upgrade) right under the meta bar.
+const ACTION_BAR_TOP := META_BAR_TOP + META_BAR_HEIGHT + 8.0
+const ACTION_BAR_WIDTH := 250.0
+const ACTION_BAR_HEIGHT := 48.0
 
 @onready var camera: Camera3D = $Camera3D
 @onready var ui_root: Control = $UILayer/UIRoot
@@ -75,9 +83,16 @@ var meta_bar: HBoxContainer
 var pause_button: Button
 var speed_button: Button
 var sound_button: Button
+## Second top-right row: talk to Eleri and buy a gear tier.
+var action_bar: HBoxContainer
+var talk_button: Button
+var upgrade_button: Button
 
 ## Seconds since the last camera drag (auto-return after CAMERA_RETURN_SECS).
 var _camera_idle := 0.0
+## Whether the dialogue overlay is tracking a running dialogue, so the
+## per-frame sync only touches the UI when the runner starts or finishes.
+var _dialogue_shown := false
 ## Whether the current pause was caused by the app going to the background.
 var _paused_by_lifecycle := false
 ## Whether the player asked for the pause (kept across a background pause).
@@ -97,6 +112,7 @@ func _ready() -> void:
 	# The UI and the meta buttons keep working while the world is paused.
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	ui.craft_panel.craft_requested.connect(_on_craft_requested)
+	ui.dialogue_choice.connect(_on_dialogue_choice)
 	_build_meta_bar()
 	_apply_safe_area()
 	get_viewport().size_changed.connect(_apply_safe_area)
@@ -160,9 +176,9 @@ static func safe_area_insets(window_rect: Rect2i, safe_rect: Rect2i) -> Vector4i
 # ---------------------------------------------------------------------------
 
 
-## Builds the top-right meta buttons. They live under the UI root (always
-## processing) so they keep working while the tree is paused; the keyboard
-## shortcuts are for desktop development only.
+## Builds the top-right meta buttons plus the action row (talk, upgrade).
+## They live under the UI root (always processing) so they keep working while
+## the tree is paused; the keyboard shortcuts are for desktop development only.
 func _build_meta_bar() -> void:
 	meta_bar = HBoxContainer.new()
 	meta_bar.name = "MetaBar"
@@ -176,16 +192,33 @@ func _build_meta_bar() -> void:
 	meta_bar.alignment = BoxContainer.ALIGNMENT_END
 	meta_bar.add_theme_constant_override("separation", 8)
 	ui.add_child(meta_bar)
-	pause_button = _meta_button("Jeda", KEY_ESCAPE)
-	speed_button = _meta_button("1×", KEY_F)
-	sound_button = _meta_button("Suara", KEY_M)
+	pause_button = _bar_button(meta_bar, "Jeda", KEY_ESCAPE)
+	speed_button = _bar_button(meta_bar, "1×", KEY_F)
+	sound_button = _bar_button(meta_bar, "Suara", KEY_M)
 	pause_button.pressed.connect(_toggle_pause)
 	speed_button.pressed.connect(_advance_speed)
 	sound_button.pressed.connect(toggle_mute)
 
+	action_bar = HBoxContainer.new()
+	action_bar.name = "ActionBar"
+	action_bar.process_mode = Node.PROCESS_MODE_ALWAYS
+	action_bar.anchor_left = 1.0
+	action_bar.anchor_right = 1.0
+	action_bar.offset_top = ACTION_BAR_TOP
+	action_bar.offset_bottom = ACTION_BAR_TOP + ACTION_BAR_HEIGHT
+	action_bar.offset_right = -META_BAR_MARGIN
+	action_bar.offset_left = -META_BAR_MARGIN - ACTION_BAR_WIDTH
+	action_bar.alignment = BoxContainer.ALIGNMENT_END
+	action_bar.add_theme_constant_override("separation", 8)
+	ui.add_child(action_bar)
+	talk_button = _bar_button(action_bar, "Bicara Eleri", KEY_T)
+	upgrade_button = _bar_button(action_bar, "Tingkatkan", KEY_U)
+	talk_button.pressed.connect(_on_talk_pressed)
+	upgrade_button.pressed.connect(_on_upgrade_pressed)
 
-## One meta button with an optional desktop shortcut key.
-func _meta_button(text: String, keycode: Key) -> Button:
+
+## One touch-sized bar button with an optional desktop shortcut key.
+func _bar_button(parent: HBoxContainer, text: String, keycode: Key) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.custom_minimum_size = META_BUTTON_SIZE
@@ -195,7 +228,7 @@ func _meta_button(text: String, keycode: Key) -> Button:
 	key.keycode = keycode
 	shortcut.events = [key]
 	button.shortcut = shortcut
-	meta_bar.add_child(button)
+	parent.add_child(button)
 	return button
 
 
@@ -276,6 +309,7 @@ func _refresh_ui() -> void:
 		ui.craft_panel.refresh(game.inventory, game.near_workbench, game.near_campfire)
 	# The hotbar is a viewer in the bot port; nothing is ever selected.
 	ui.hotbar.refresh(Inventory.hotbar_items(game.inventory), -1, game.inventory)
+	_sync_dialogue()
 
 
 ## Craft rows call back here; the bot and the player use the same path.
@@ -284,6 +318,80 @@ func _on_craft_requested(item_id: int) -> void:
 		return
 	if game.craft_item(item_id):
 		ui.craft_panel.refresh(game.inventory, game.near_workbench, game.near_campfire)
+
+
+# ---------------------------------------------------------------------------
+# Dialogue and gear shortcuts
+# ---------------------------------------------------------------------------
+
+
+## The player asks to talk to Eleri: starts her tree and shows the first node.
+func _on_talk_pressed() -> void:
+	if game == null or ui == null:
+		return
+	if is_inside_tree() and get_tree().paused:
+		return
+	_play_ui_sfx(&"dialogue_open")
+	_show_dialogue_view(game.talk("eleri"))
+
+
+## A choice button was pressed: advance the runner, then show the next node
+## or close the card once the dialogue finished.
+func _on_dialogue_choice(index: int) -> void:
+	if game == null or ui == null:
+		return
+	var result := game.dialogue_choose(index)
+	_play_ui_sfx(&"dialogue_choice")
+	if not bool(result.get("ok", false)):
+		return
+	if game.dialogue.is_finished():
+		_dialogue_shown = false
+		ui.hide_dialogue()
+	else:
+		_show_dialogue_view(result.get("node", {}))
+	_refresh_ui()
+
+
+## Buys the next silver-sword tier; the HUD journal line shows the new tier.
+func _on_upgrade_pressed() -> void:
+	if game == null or ui == null:
+		return
+	if is_inside_tree() and get_tree().paused:
+		return
+	if game.upgrade_gear(GearUpgrades.Line.WEAPON):
+		_play_ui_sfx(&"upgrade")
+	_refresh_ui()
+
+
+## Shows one dialogue view and remembers that the card is tracking the runner.
+func _show_dialogue_view(view: Dictionary) -> void:
+	if ui == null:
+		return
+	_dialogue_shown = not view.is_empty()
+	ui.show_dialogue(view)
+
+
+## Mirrors the dialogue runner into the card: it opens on the frame a dialogue
+## starts (from a button or from the bot) and closes when the runner finishes.
+## Node changes made through the card are pushed directly, so this per-frame
+## check stays allocation-free (one bool read).
+func _sync_dialogue() -> void:
+	if game == null or ui == null:
+		return
+	if game.dialogue.is_finished():
+		if _dialogue_shown:
+			_dialogue_shown = false
+			ui.hide_dialogue()
+	elif not _dialogue_shown:
+		_show_dialogue_view(game.dialogue.current())
+
+
+## Plays one UI one-shot through the SFX map (no-op without a sound bank,
+## as in the headless tests).
+func _play_ui_sfx(event: StringName) -> void:
+	if sounds == null or not SFX.has(event):
+		return
+	sounds.play(SFX[event], self)
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +449,11 @@ func _apply_safe_area() -> void:
 		meta_bar.offset_bottom = META_BAR_TOP + META_BAR_HEIGHT + float(insets.y)
 		meta_bar.offset_right = -META_BAR_MARGIN - float(insets.z)
 		meta_bar.offset_left = meta_bar.offset_right - META_BAR_WIDTH
+	if action_bar != null:
+		action_bar.offset_top = ACTION_BAR_TOP + float(insets.y)
+		action_bar.offset_bottom = ACTION_BAR_TOP + ACTION_BAR_HEIGHT + float(insets.y)
+		action_bar.offset_right = -META_BAR_MARGIN - float(insets.z)
+		action_bar.offset_left = action_bar.offset_right - ACTION_BAR_WIDTH
 
 
 ## Converts screen-pixel insets to the UI's logical pixels (the project

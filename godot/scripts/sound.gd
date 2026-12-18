@@ -8,7 +8,7 @@ extends RefCounted
 const SAMPLE_RATE := 44100
 
 ## One-shot effects the game can play.
-enum Sfx { CHOP, HIT, PICKUP, HURT, LEVELUP, CRAFT }
+enum Sfx { CHOP, HIT, PICKUP, HURT, LEVELUP, CRAFT, DIALOGUE_OPEN, DIALOGUE_CHOICE, UPGRADE }
 
 ## Seed the Rust `noise` uses (Rand::new(7)); each noise burst restarts it.
 const NOISE_SEED := 7
@@ -87,7 +87,7 @@ static func to_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 	return wav
 
 
-## Synthesizes the six one-shots with the same recipes as the Rust build().
+## Synthesizes the one-shots with the same recipes as the Rust build().
 func build() -> SoundBank:
 	streams = [
 		to_wav(mix([
@@ -112,6 +112,22 @@ func build() -> SoundBank:
 		to_wav(mix([
 			noise(0.05, 3.0, 0.5, GameRng.new_seeded(NOISE_SEED)),
 			sweep(880.0, 1320.0, 0.12, 2.0, 0.5),
+		])),
+		# Dialogue open: a soft rising two-note chime.
+		to_wav(concat([
+			sweep(440.0, 520.0, 0.07, 1.5, 0.35),
+			sweep(660.0, 660.0, 0.1, 2.0, 0.3),
+		])),
+		# Dialogue choice: a short wooden click.
+		to_wav(mix([
+			noise(0.03, 3.0, 0.25, GameRng.new_seeded(NOISE_SEED)),
+			sweep(620.0, 780.0, 0.06, 1.5, 0.4),
+		])),
+		# Gear upgrade: an anvil ping over a low thud.
+		to_wav(mix([
+			noise(0.06, 2.5, 0.5, GameRng.new_seeded(NOISE_SEED)),
+			sweep(1400.0, 700.0, 0.18, 2.5, 0.45),
+			sweep(160.0, 90.0, 0.12, 2.0, 0.3),
 		])),
 	]
 	return self
