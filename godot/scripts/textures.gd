@@ -30,15 +30,15 @@ static var _cache: Dictionary = {}
 
 ## Terrain ground albedo from HD CC0 PBR set, falling back to procedural.
 static func terrain_albedo() -> Texture2D:
-	return _texture_hd("grass_ground")
+	return _texture_hd("grass_ground_diff_1k", "terrain_grass")
 
 ## Terrain normal map from HD CC0 PBR set.
 static func terrain_normal() -> Texture2D:
-	return _texture_hd("grass_ground_nor_gl")
+	return _texture_hd("grass_ground_nor_gl_1k", "terrain_grass")
 
 ## Terrain roughness from HD CC0 PBR set.
 static func terrain_roughness() -> Texture2D:
-	return _texture_hd("grass_ground_rough")
+	return _texture_hd("grass_ground_rough_1k", "terrain_grass")
 
 
 ## Tree bark.
@@ -72,14 +72,15 @@ static func procedural_texture(name: String) -> Texture2D:
 	_cache[key] = texture
 	return texture
 
-## Load a texture from the HD CC0 PBR vault directory.
-static func _texture_hd(name: String) -> Texture2D:
+## Load a texture from the HD CC0 PBR vault directory; when the file is
+## missing, fall back to the procedural painter for `fallback_name`.
+static func _texture_hd(name: String, fallback_name: String = "") -> Texture2D:
 	var key := "hd:" + name
 	if _cache.has(key):
 		return _cache[key]
 	var texture := _load_png("res://assets/textures/hd/" + name + ".jpg")
 	if texture == null:
-		texture = procedural_texture(name)
+		texture = procedural_texture(fallback_name if not fallback_name.is_empty() else name)
 	_cache[key] = texture
 	return texture
 
