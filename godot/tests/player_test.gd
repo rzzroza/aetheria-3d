@@ -4,6 +4,43 @@ extends TestCase
 ## Player in src/player.rs.
 
 
+## First descendant of `node` whose class matches `type_name`, or null.
+func _find_type(node: Node, type_name: String) -> Node:
+	for child in node.get_children():
+		if child.is_class(type_name):
+			return child
+		var hit := _find_type(child, type_name)
+		if hit != null:
+			return hit
+	return null
+
+
+## Every MeshInstance3D with a mesh below `node`, recursively.
+func _meshes(node: Node) -> Array:
+	var found := []
+	for child in node.get_children():
+		if child is MeshInstance3D and child.mesh != null:
+			found.append(child)
+		found.append_array(_meshes(child))
+	return found
+
+
+## Headless contract of the rigged avatar: skinned meshes, a skeleton with
+## bones and the clips the player drives.
+func _check_rigged_avatar(player: Player, label: String) -> void:
+	var skeleton := _find_type(player, "Skeleton3D") as Skeleton3D
+	check(skeleton != null, "%s has a Skeleton3D" % label)
+	if skeleton != null:
+		check(skeleton.get_bone_count() > 0,
+			"%s skeleton has bones (got %d)" % [label, skeleton.get_bone_count()])
+	var anim := player._anim_player
+	check(anim != null, "%s has an AnimationPlayer" % label)
+	if anim != null:
+		for clip in ["idle", "walk", "run"]:
+			check(anim.has_animation(clip), "%s plays the %s clip" % [label, clip])
+	check(_meshes(player).size() > 0, "%s has meshes" % label)
+
+
 func test_spawn_places_player_on_terrain() -> void:
 	var parent := Node3D.new()
 	var player := Player.spawn(parent)
@@ -21,6 +58,10 @@ func test_spawn_places_player_on_terrain() -> void:
 func test_avatar_is_built_from_jointed_primitives() -> void:
 	var parent := Node3D.new()
 	var player := Player.spawn(parent)
+	if player._anim_player != null:
+		_check_rigged_avatar(player, "avatar")
+		parent.free()
+		return
 	for joint_name in ["Torso", "Head", "ArmL", "ArmR", "LegL", "LegR"]:
 		var joint := player.get_node_or_null(joint_name) as Node3D
 		check(joint != null, "avatar is missing its %s joint" % joint_name)
@@ -138,6 +179,13 @@ func test_attack_swings_the_right_arm() -> void:
 	var player := Player.spawn(parent)
 	check(player.try_attack(), "attack fires")
 	player.update(0.05, Vector3.ZERO, false, false, [])
+	if player._anim_player != null:
+		check_eq(player._anim_state, "attack", "rigged avatar switches to the attack clip")
+		check_eq(player._anim_player.current_animation, "attack", "attack clip is playing")
+		player.update(0.25, Vector3.ZERO, false, false, [])
+		check(player._anim_state != "attack", "rigged avatar leaves the attack clip")
+		parent.free()
+		return
 	var arm_r := player.get_node("ArmR") as Node3D
 	var arm_l := player.get_node("ArmL") as Node3D
 	check(arm_r.rotation.x < -0.5, "right arm swings on attack, got %f" % arm_r.rotation.x)
@@ -152,6 +200,13 @@ func test_limbs_swing_while_walking() -> void:
 	var player := Player.spawn(parent)
 	var dt := 1.0 / 60.0
 	player.update(dt, Vector3(0.0, 0.0, 1.0), false, false, [])
+	if player._anim_player != null:
+		check_eq(player._anim_state, "walk", "rigged avatar walks")
+		check_eq(player._anim_player.current_animation, "walk", "walk clip is playing")
+		player.update(dt, Vector3.ZERO, false, false, [])
+		check_eq(player._anim_state, "idle", "rigged avatar idles when standing still")
+		parent.free()
+		return
 	var leg_l := player.get_node("LegL") as Node3D
 	var leg_r := player.get_node("LegR") as Node3D
 	var arm_l := player.get_node("ArmL") as Node3D
@@ -171,6 +226,14 @@ func test_walk_cycle_bends_knees_and_elbows() -> void:
 	var parent := Node3D.new()
 	var player := Player.spawn(parent)
 	player.update(1.0 / 60.0, Vector3(0.0, 0.0, 1.0), false, false, [])
+	if player._anim_player != null:
+		var walk := player._anim_player.get_animation("walk")
+		check(walk != null, "walk clip exists")
+		if walk != null:
+			check(walk.get_track_count() > 0, "walk clip animates the rig")
+		check_eq(player._anim_player.current_animation, "walk", "walk clip is playing")
+		parent.free()
+		return
 	var knee_r := (player.get_node("LegR") as Node3D).get_node_or_null("Knee") as Node3D
 	var elbow_l := (player.get_node("ArmL") as Node3D).get_node_or_null("Elbow") as Node3D
 	check(knee_r != null, "the right leg has a knee joint")
@@ -191,6 +254,14 @@ func test_walk_cycle_bends_knees_and_elbows() -> void:
 func test_idle_breathing_animates_the_torso() -> void:
 	var parent := Node3D.new()
 	var player := Player.spawn(parent)
+	if player._anim_player != null:
+		var idle := player._anim_player.get_animation("idle")
+		check_eq(player._anim_player.current_animation, "idle", "idle clip is playing at spawn")
+		check(idle != null and idle.length > 0.0, "idle clip has a duration")
+		if idle != null:
+			check(idle.get_track_count() > 0, "idle clip animates the rig")
+		parent.free()
+		return
 	var torso := player.get_node("Torso") as Node3D
 	var rest := torso.position.y
 	for i in 10:

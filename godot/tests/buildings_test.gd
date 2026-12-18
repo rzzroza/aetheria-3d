@@ -82,8 +82,42 @@ func test_campfire_adds_warm_light() -> void:
 	parent.free()
 
 
+## Every MeshInstance3D below `node`, recursively.
+func _meshes(node: Node) -> Array:
+	var found := []
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			found.append(child)
+		found.append_array(_meshes(child))
+	return found
+
+
+## True when `mesh` came from an imported GLB asset instead of a primitive.
+func _is_glb(mesh: Mesh) -> bool:
+	return mesh != null and mesh.resource_path.contains(".glb")
+
+
+## Meaningful checks for an imported GLB building: real mesh data, a material
+## on every surface and a non-degenerate bounding box.
+func _check_glb_visual(node: Node, label: String) -> void:
+	var meshes := _meshes(node)
+	check(meshes.size() > 0, "%s GLB has a mesh" % label)
+	for part: MeshInstance3D in meshes:
+		check(part.mesh != null, "%s mesh instance without a mesh" % label)
+		if part.mesh == null:
+			continue
+		check(part.mesh.get_surface_count() > 0, "%s GLB mesh has surfaces" % label)
+		var size := part.mesh.get_aabb().size
+		check(size.x > 0.0 and size.y > 0.0 and size.z > 0.0,
+			"%s GLB AABB is non-degenerate: %s" % [label, size])
+		for s in part.mesh.get_surface_count():
+			check(part.mesh.surface_get_material(s) != null,
+				"%s GLB surface %d has a material" % [label, s])
+
+
 func test_shapes_match_rust_surfaces() -> void:
-	# Surface counts of building_surfaces in src/world.rs.
+	# Surface counts of building_surfaces in src/world.rs. They pin the
+	# primitive fallback; a GLB building is validated by its own mesh data.
 	var expected := {
 		Inventory.ItemId.CAMPFIRE: 11,
 		Inventory.ItemId.WORKBENCH: 5,
@@ -95,13 +129,21 @@ func test_shapes_match_rust_surfaces() -> void:
 		var parent := Node3D.new()
 		var node = World.spawn_building(kind, Vector3.ZERO, 0.0, parent)
 		check(node != null, "building %d must spawn" % kind)
-		var meshes := 0
-		if node != null:
-			for child in node.get_children():
-				if child is MeshInstance3D:
-					meshes += 1
-					check_eq(child.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "building shadows must be off")
-		check_eq(meshes, expected[kind], "mesh part count for building %d" % kind)
+		if node == null:
+			parent.free()
+			continue
+		var direct := []
+		var glb := false
+		for child in node.get_children():
+			if child is MeshInstance3D:
+				direct.append(child)
+				glb = glb or _is_glb(child.mesh)
+		if glb:
+			_check_glb_visual(node, "building %d" % kind)
+		else:
+			for child: MeshInstance3D in direct:
+				check_eq(child.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "building shadows must be off")
+			check_eq(direct.size(), expected[kind], "mesh part count for building %d" % kind)
 		parent.free()
 
 

@@ -79,7 +79,9 @@ func test_model_or_returns_fallback_for_missing_glb() -> void:
 
 func test_player_fallback_has_animatable_joints() -> void:
 	var parent := Node3D.new()
-	var joints := Models.player(parent)
+	# Force the primitive fallback so this test keeps pinning its layout even
+	# when the character kit is imported.
+	var joints := Models.player(parent, true)
 	for key in ["leg_l", "leg_r", "arm_l", "arm_r"]:
 		var joint := joints.get(key) as Node3D
 		check(joint != null, "player joint %s missing" % key)
@@ -87,6 +89,18 @@ func test_player_fallback_has_animatable_joints() -> void:
 			check_eq(joint.get_parent(), parent, "player joint %s is a direct child" % key)
 			check(joint.get_child_count() > 0, "player joint %s has a mesh" % key)
 	parent.free()
+	# The kit path, when available, must expose the same headless drive.
+	var kit_parent := Node3D.new()
+	var kit_joints := Models.player(kit_parent)
+	if kit_joints.has("skeleton"):
+		var skeleton := kit_joints.get("skeleton") as Skeleton3D
+		var anim := kit_joints.get("animation_player") as AnimationPlayer
+		check(skeleton != null and skeleton.get_bone_count() > 0, "kit skeleton has bones")
+		check(anim != null, "kit avatar has an AnimationPlayer")
+		if anim != null:
+			for clip in ["idle", "walk", "run"]:
+				check(anim.has_animation(clip), "kit avatar plays the %s clip" % clip)
+	kit_parent.free()
 
 
 func test_enemy_fallback_keeps_the_body_contract() -> void:

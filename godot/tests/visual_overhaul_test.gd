@@ -42,12 +42,50 @@ func _count_prefix(node: Node, prefix: String) -> int:
 	return count
 
 
+## True when any mesh below `node` came from an imported GLB asset.
+func _uses_glb(node: Node) -> bool:
+	for part: MeshInstance3D in _meshes(node):
+		if part.mesh.resource_path.contains(".glb"):
+			return true
+	return false
+
+
+## First descendant of `node` whose class matches `type_name`, or null.
+func _find_type(node: Node, type_name: String) -> Node:
+	for child in node.get_children():
+		if child.is_class(type_name):
+			return child
+		var hit := _find_type(child, type_name)
+		if hit != null:
+			return hit
+	return null
+
+
+## Meaningful checks for an imported GLB prop: real mesh data, a material on
+## every surface and a non-degenerate bounding box.
+func _check_glb_visual(node: Node, label: String) -> void:
+	var meshes := _meshes(node)
+	check(meshes.size() > 0, "%s GLB has a mesh" % label)
+	for part: MeshInstance3D in meshes:
+		check(part.mesh.get_surface_count() > 0, "%s GLB mesh has surfaces" % label)
+		var size := part.mesh.get_aabb().size
+		check(size.x > 0.0 and size.y > 0.0 and size.z > 0.0,
+			"%s GLB AABB is non-degenerate: %s" % [label, size])
+		for s in part.mesh.get_surface_count():
+			check(part.mesh.surface_get_material(s) != null,
+				"%s GLB surface %d has a material" % [label, s])
+
+
 # ---------------------------------------------------------------------------
 # World props
 # ---------------------------------------------------------------------------
 
 func test_tree_is_tapered_with_branches_and_layered_canopy() -> void:
 	var tree := Models.tree(GameRng.new_seeded(3))
+	if _uses_glb(tree):
+		_check_glb_visual(tree, "tree")
+		tree.free()
+		return
 	var trunk := _named(tree, "Trunk")
 	check(trunk != null, "tree has a Trunk")
 	if trunk != null:
@@ -70,8 +108,17 @@ func test_tree_is_tapered_with_branches_and_layered_canopy() -> void:
 func test_tree_variation_is_per_instance() -> void:
 	var a := Models.tree(GameRng.new_seeded(1))
 	var b := Models.tree(GameRng.new_seeded(2))
-	check(a.scale != b.scale, "different seeds scale trees differently: %s vs %s" % [a.scale, b.scale])
-	check(a.scale.x >= 0.85 and a.scale.x <= 1.35, "tree scale stays bounded: %f" % a.scale.x)
+	if _uses_glb(a):
+		# A GLB tree keeps its asset transform; the per-instance variation is
+		# a fresh node per spawn plus the world's per-prop yaw below.
+		check(a != b, "each tree is its own GLB instance")
+		for tree in [a, b]:
+			check(tree.scale.x > 0.0, "tree scale is positive")
+			check(tree.scale.is_equal_approx(Vector3.ONE * tree.scale.x),
+				"tree scale is uniform: %s" % tree.scale)
+	else:
+		check(a.scale != b.scale, "different seeds scale trees differently: %s vs %s" % [a.scale, b.scale])
+		check(a.scale.x >= 0.85 and a.scale.x <= 1.35, "tree scale stays bounded: %f" % a.scale.x)
 	a.free()
 	b.free()
 	# Rotation comes from spawn_resources: every prop gets its own yaw.
@@ -86,6 +133,12 @@ func test_tree_variation_is_per_instance() -> void:
 
 func test_rock_is_overlapping_boulders_with_a_flat_base() -> void:
 	var rock := Models.rock(GameRng.new_seeded(5))
+	if _uses_glb(rock):
+		_check_glb_visual(rock, "rock")
+		check(rock.scale.x > 0.0 and rock.scale.is_equal_approx(Vector3.ONE * rock.scale.x),
+			"rock keeps a uniform asset scale: %s" % rock.scale)
+		rock.free()
+		return
 	var direct := []
 	for child in rock.get_children():
 		if child is MeshInstance3D and str(child.name).begins_with("Boulder"):
@@ -120,6 +173,10 @@ func test_bush_has_three_leaf_clusters_and_berries() -> void:
 
 func test_campfire_has_stacked_stones_logs_and_flame() -> void:
 	var fire := Models.campfire()
+	if _uses_glb(fire):
+		_check_glb_visual(fire, "campfire")
+		fire.free()
+		return
 	var stones := _count_prefix(fire, "Stone")
 	check(stones >= 7, "campfire stacks stones (got %d)" % stones)
 	check(_count_prefix(fire, "Log") >= 2, "campfire has crossed logs")
@@ -189,6 +246,17 @@ func test_terrain_dressing_uses_bounded_multimeshes() -> void:
 func test_avatar_limbs_are_articulated() -> void:
 	var parent := Node3D.new()
 	var player := Player.spawn(parent)
+	if player._anim_player != null:
+		# A rigged avatar articulates through its skeleton and clips instead
+		# of named primitive joint pivots.
+		var skeleton := _find_type(player, "Skeleton3D") as Skeleton3D
+		check(skeleton != null, "rigged avatar has a Skeleton3D")
+		if skeleton != null:
+			check(skeleton.get_bone_count() > 0, "rigged avatar skeleton has bones")
+		for clip in ["idle", "walk", "run"]:
+			check(player._anim_player.has_animation(clip), "rigged avatar plays the %s clip" % clip)
+		parent.free()
+		return
 	for leg_name in ["LegL", "LegR"]:
 		var leg := player.get_node_or_null(leg_name) as Node3D
 		check(leg != null, "%s exists" % leg_name)

@@ -266,9 +266,10 @@ const JOINTS := {"leg_l": "LegL", "leg_r": "LegR", "arm_l": "ArmL", "arm_r": "Ar
 ## joints {leg_l, leg_r, arm_l, arm_r} plus, for a rigged character, the
 ## {animation_player, skeleton} drive. The KayKit character kit replaces the
 ## primitive body when imported; a player.glb keeps the joint-pivot path;
-## otherwise the jointed primitives are the fallback.
-static func player(parent: Node3D) -> Dictionary:
-	if CharacterKitScript.available():
+## otherwise the jointed primitives are the fallback. `force_primitive`
+## skips both GLB paths so tests can pin the fallback layout.
+static func player(parent: Node3D, force_primitive := false) -> Dictionary:
+	if not force_primitive and CharacterKitScript.available():
 		var kit := CharacterKitScript.build("islander")
 		parent.add_child(kit)
 		return {

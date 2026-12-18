@@ -147,6 +147,24 @@ func test_spawn_deterministic_per_seed() -> void:
 	b_parent.free()
 
 
+## Every MeshInstance3D below `node`, recursively.
+func _meshes(node: Node) -> Array:
+	var found := []
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			found.append(child)
+		found.append_array(_meshes(child))
+	return found
+
+
+## True when any mesh below `node` came from an imported GLB asset.
+func _uses_glb(node: Node) -> bool:
+	for part: MeshInstance3D in _meshes(node):
+		if part.mesh != null and part.mesh.resource_path.contains(".glb"):
+			return true
+	return false
+
+
 func test_prop_visuals_from_primitives() -> void:
 	var parent := Node3D.new()
 	var resources := World.spawn_resources(parent, GameRng.new_seeded(7))
@@ -156,6 +174,23 @@ func test_prop_visuals_from_primitives() -> void:
 		if seen.has(r.kind):
 			continue
 		seen[r.kind] = true
+		if _uses_glb(r.node):
+			# A GLB drop-in is validated by its own mesh data, not by the
+			# primitive layout it replaces.
+			var glb_meshes := _meshes(r.node)
+			check(glb_meshes.size() > 0, "GLB resource kind %d has a mesh" % r.kind)
+			for part: MeshInstance3D in glb_meshes:
+				check(part.mesh != null, "GLB mesh instance without a mesh")
+				if part.mesh == null:
+					continue
+				check(part.mesh.get_surface_count() > 0, "GLB resource kind %d has surfaces" % r.kind)
+				var size := part.mesh.get_aabb().size
+				check(size.x > 0.0 and size.y > 0.0 and size.z > 0.0,
+					"GLB resource kind %d AABB is non-degenerate: %s" % [r.kind, size])
+				for s in part.mesh.get_surface_count():
+					check(part.mesh.surface_get_material(s) != null,
+						"GLB resource kind %d surface %d has a material" % [r.kind, s])
+			continue
 		var meshes := 0
 		for child in r.node.get_children():
 			if child is MeshInstance3D:
@@ -183,14 +218,37 @@ func test_prop_materials_use_hd_textures() -> void:
 		if seen.has(r.kind):
 			continue
 		seen[r.kind] = true
+		if _uses_glb(r.node):
+			# The imported GLB carries its own baked PBR texture per surface.
+			var textured := 0
+			for part: MeshInstance3D in _meshes(r.node):
+				if part.mesh == null:
+					check(false, "GLB mesh instance without a mesh")
+					continue
+				for s in part.mesh.get_surface_count():
+					var glb_mat := part.mesh.surface_get_material(s) as StandardMaterial3D
+					check(glb_mat != null, "GLB surface without a StandardMaterial3D")
+					if glb_mat != null and glb_mat.albedo_texture != null:
+						textured += 1
+			check(textured > 0, "GLB kind %d keeps HD textures" % r.kind)
+			continue
 		var body := r.node.get_child(0) as MeshInstance3D
+		check(body != null, "primitive body for kind %d missing" % r.kind)
+		if body == null or body.mesh == null:
+			continue
 		var mat := body.mesh.surface_get_material(0) as StandardMaterial3D
 		check(expected[r.kind] != null, "HD texture for kind %d missing" % r.kind)
-		check_eq(mat.albedo_texture, expected[r.kind], "body texture for kind %d" % r.kind)
-		check(mat.roughness >= 0.8, "body roughness for kind %d" % r.kind)
+		check(mat != null, "body material for kind %d missing" % r.kind)
+		if mat != null:
+			check_eq(mat.albedo_texture, expected[r.kind], "body texture for kind %d" % r.kind)
+			check(mat.roughness >= 0.8, "body roughness for kind %d" % r.kind)
 		if r.kind == World.ResourceKind.TREE:
 			var canopy := r.node.get_child(1) as MeshInstance3D
-			var canopy_mat := canopy.mesh.surface_get_material(0) as StandardMaterial3D
-			check_eq(canopy_mat.albedo_texture, Textures.leaves(), "tree canopy texture")
+			check(canopy != null, "tree canopy exists")
+			if canopy != null and canopy.mesh != null:
+				var canopy_mat := canopy.mesh.surface_get_material(0) as StandardMaterial3D
+				check(canopy_mat != null, "tree canopy material")
+				if canopy_mat != null:
+					check_eq(canopy_mat.albedo_texture, Textures.leaves(), "tree canopy texture")
 	check_eq(seen.size(), 3, "all resource kinds spawned")
 	parent.free()
