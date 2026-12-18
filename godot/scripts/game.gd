@@ -40,6 +40,9 @@ var rng: GameRng
 var trauma := Fx.Trauma.new()
 var hit_stop := Fx.HitStop.new()
 var particles := Fx.Particles.new()
+var particle_systems := Fx.ParticleSystems.new()  # Task 38
+var floating_text := Fx.FloatingText.new()  # Task 38
+var _campfire_smoke_spawned := false  # Task 38
 
 ## One-shot sound names queued during the current update ("chop", "hit",
 ## "pickup", "hurt", "levelup", "craft"). main.gd drains and plays them;
@@ -147,6 +150,7 @@ func update(dt: float, intent: Bot.IntentFrame) -> void:
 			grant_reward(night_reward)
 	was_night = night
 	particles.update(game_dt, parent)
+	floating_text.update(game_dt)  # Task 38
 	# The Rust original never decayed hurt_cd, which made the player
 	# permanently invulnerable after the first hit; the 0.6 s of i-frames
 	# it was clearly meant to give are kept here.
@@ -357,6 +361,8 @@ func place_item(item: int) -> bool:
 	if node == null:
 		return false
 	buildings.append(World.Building.new(item, node, pos, yaw))
+	if item == Inventory.ItemId.CAMPFIRE:
+		particle_systems.campfire(pos, parent)
 	inventory.remove(item, 1)
 	return true
 
@@ -454,6 +460,11 @@ func _gather(resource: World.ResourceNode) -> void:
 		var item: int = entry[0]
 		var amount: int = entry[1]
 		inventory.add(item, amount)
+		# Task 38: gather sparkle + floating pickup text
+		particle_systems.gather_sparkle(resource.position, parent)
+		var item_info: Dictionary = Inventory.ITEM_INFO.get(item, {"name": "Item"})
+		var item_name: String = item_info["name"]
+		floating_text.spawn(resource.position + Vector3(0.0, 1.0, 0.0), "%s +%d" % [item_name, amount], Color(1.0, 0.95, 0.5), parent)
 		var reward := quests.on_event(
 			Progression.QuestLog.QuestEventType.GATHERED, item, amount)
 		if not reward.is_empty():
@@ -470,6 +481,11 @@ func _gather(resource: World.ResourceNode) -> void:
 func _update_buildings(game_dt: float) -> void:
 	near_workbench = false
 	near_campfire = false
+	if not _campfire_smoke_spawned:
+		for building: World.Building in buildings:
+			if building.kind == Inventory.ItemId.CAMPFIRE:
+				particle_systems.campfire(building.position, parent)
+		_campfire_smoke_spawned = true
 	for building: World.Building in buildings:
 		var d := Vector2(
 			building.position.x - player.pos.x, building.position.z - player.pos.z).length()
@@ -507,11 +523,16 @@ func _attack() -> void:
 		return
 	sfx_events.append(&"hit")
 	var damage := Inventory.best_weapon_damage(inventory) + bonus_damage
+	var forward := Vector3(sin(player.yaw), 0.0, cos(player.yaw))
+	particle_systems.combat_hit(player.pos + forward * 1.5 + Vector3(0.0, 1.0, 0.0), forward, parent)
 	var deaths := enemies.damage_in_cone(player.pos, player.yaw, 2.6, damage)
 	for death in deaths:
 		var death_pos: Vector3 = death["pos"]
 		var death_color: Color = death["color"]
 		particles.burst(death_pos, death_color, 10, rng, parent)
+		# Task 38: death pop with particles and floating text
+		particle_systems.levelup_burst(death_pos, parent)
+		floating_text.spawn(death_pos, "DEFEATED", Color(0.8, 0.9, 1.0), parent)
 		add_xp(float(death["xp"]))
 		var reward := quests.on_event(Progression.QuestLog.QuestEventType.KILLED, -1, 0)
 		if not reward.is_empty():
@@ -521,6 +542,8 @@ func _attack() -> void:
 		hit_stop.trigger(0.05)
 	for entry in EnemyManager.drops_for_kills(deaths.size()):
 		inventory.add(int(entry[0]), int(entry[1]))
+		# Task 38: loot pop text
+		floating_text.spawn(player.pos + Vector3(0.0, 1.0, 0.0), "Essence +%d" % entry[1], Color(1.0, 0.8, 0.5), parent)
 
 
 ## Enemy hit callback: applies damage unless the invulnerability window is

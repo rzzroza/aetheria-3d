@@ -451,3 +451,41 @@ func test_all_edge_intents_reset_after_update() -> void:
 	check_eq(intent.move, Vector2.ZERO, "held fields are untouched")
 	check_eq(intent.interact, false, "held fields are untouched")
 	_cleanup()
+
+
+# --- Task 38: VFX integration ---------------------------------------------
+
+
+func test_particle_systems_spawn_on_gather() -> void:
+	var game := _make()
+	var resource := _put_player_next_to_resource(game)
+	resource.kind = World.ResourceKind.TREE
+	var intent := _empty()
+	intent.interact = true
+	for i in 20:
+		game.update(0.1, intent)
+	check(game.particle_systems._pool.size() > 0, "gather spawned particle system")
+	check(game.floating_text._pool.size() > 0, "gather spawned floating text")
+	_cleanup()
+
+
+func test_floating_text_spawns_on_kill() -> void:
+	var game := _make()
+	game.time.time = TimeOfDay.DAY_LENGTH_SECS + 1.0
+	game.enemies.spawn_timer = 999.0
+	var node := Node3D.new()
+	_parent.add_child(node)
+	var enemy := EnemyManager.Enemy.new()
+	enemy.node = node
+	enemy.pos = game.player.pos + Vector3(0.0, 0.0, 2.0)
+	enemy.hp = 5.0
+	enemy.kind = EnemyManager.EnemyKind.SHADE
+	enemy.xp = 10.0
+	enemy.body_mat = StandardMaterial3D.new()
+	game.enemies.enemies.append(enemy)
+	var intent := _empty()
+	intent.attack = true
+	game.update(1.0 / 60.0, intent)
+	check(game.floating_text._pool.size() >= 2, "kill spawned DEFEATED + loot text")
+	_cleanup()
+

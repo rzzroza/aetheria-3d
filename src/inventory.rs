@@ -126,7 +126,7 @@ impl ItemId {
     pub fn from_id_str(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|item| item.id_str() == s)
     }
-
+/// Returns true for placeable items: campfire, workbench, wall, floor, and bedroll.
     pub fn is_placeable(&self) -> bool {
         matches!(
             self,

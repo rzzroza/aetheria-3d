@@ -43,13 +43,9 @@ const SFX := {
 ## touch-sized buttons with breathing room from the Craft button above.
 const META_BAR_MARGIN := 16.0
 const META_BAR_TOP := 72.0
-## Four 72 px buttons plus three 8 px gaps.
-const META_BAR_WIDTH := 312.0
+const META_BAR_WIDTH := 250.0
 const META_BAR_HEIGHT := 48.0
 const META_BUTTON_SIZE := Vector2(72.0, 48.0)
-
-## Own bus for one-shot SFX so the SFX volume setting is independent of music.
-const SFX_BUS := "SFX"
 
 @onready var camera: Camera3D = $Camera3D
 @onready var ui_root: Control = $UILayer/UIRoot
@@ -71,12 +67,6 @@ var _graphics_timer := 0.0
 var speed_multiplier := 1.0
 var muted := false
 
-## Settings applied by the menu (Task 36); persisted in user://settings.cfg.
-var camera_sensitivity := 1.0
-var invert_y := false
-## Rendering quality index (0/1/2); Task 38's graphics code reads the same key.
-var graphics_quality := 1
-
 ## Orbit camera state (yaw 0 looks toward +Z, the player's default facing).
 var cam_yaw := 0.0
 var cam_pitch := CAMERA_PITCH_DEFAULT
@@ -85,10 +75,6 @@ var meta_bar: HBoxContainer
 var pause_button: Button
 var speed_button: Button
 var sound_button: Button
-var map_button: Button
-
-## Main/pause/settings overlay (built in _ready over the UI).
-var menu: GameMenu
 
 ## Seconds since the last camera drag (auto-return after CAMERA_RETURN_SECS).
 var _camera_idle := 0.0
@@ -98,17 +84,11 @@ var _paused_by_lifecycle := false
 var _user_paused := false
 ## Last banner countdown seen, to fire the banner once per event.
 var _last_banner := 0.0
-## Last quest index seen, to toast once per completed quest (-1 = unknown).
-var _last_quest_index := -1
 
 
 func _ready() -> void:
-	_ensure_sfx_bus()
-	child_entered_tree.connect(_route_sfx_to_bus)
 	sounds = SoundBank.new().build()
-	# The menu decides whether the save is loaded ("Lanjutkan"), so the game
-	# starts fresh.
-	game = Game.new_game(self, false)
+	game = Game.new_game(self, true)
 	bot = Bot.new()
 	environment_node = Graphics.apply_environment(self)
 	sun = Graphics.apply_sun(self)
@@ -118,7 +98,6 @@ func _ready() -> void:
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	ui.craft_panel.craft_requested.connect(_on_craft_requested)
 	_build_meta_bar()
-	_build_menu()
 	_apply_safe_area()
 	get_viewport().size_changed.connect(_apply_safe_area)
 	cam_yaw = game.player.yaw
@@ -126,10 +105,6 @@ func _ready() -> void:
 	camera.current = true
 	_refresh_ui()
 	_update_camera(0.0)
-	# The main menu gates the start: the world waits until Mulai/Lanjutkan.
-	menu.open_main()
-	get_tree().paused = true
-	_refresh_meta_labels()
 
 
 func _process(delta: float) -> void:
@@ -144,8 +119,6 @@ func _process(delta: float) -> void:
 	_refresh_ui()
 	_update_graphics(delta)
 	_update_camera(delta)
-	ui.minimap.update_world(delta, game.player.pos, game.player.yaw,
-		game.resources, game.enemies.enemies, game.buildings)
 
 
 # ---------------------------------------------------------------------------
@@ -167,28 +140,6 @@ static func cycle_speed(speed: float) -> float:
 ## scaled by the speed multiplier. UI, camera and banners keep real dt.
 static func consume_dt(dt: float, speed: float) -> float:
 	return clampf(dt, 0.0, MAX_GAME_DT) * maxf(speed, 0.0)
-
-
-## Camera yaw after a horizontal drag of `dx` pixels at `sensitivity`:
-## dragging right turns the camera left (the scene rotates with the finger).
-static func orbit_yaw(yaw: float, dx: float, sensitivity: float) -> float:
-	return yaw - dx * CAMERA_DRAG_SENS * sensitivity
-
-
-## Camera pitch after a vertical drag of `dy` pixels, clamped like the live
-## camera; `invert` flips the direction for players who prefer it.
-static func orbit_pitch(pitch: float, dy: float, sensitivity: float, invert: bool) -> float:
-	var direction := -1.0 if invert else 1.0
-	return clampf(pitch + dy * CAMERA_DRAG_SENS * sensitivity * direction,
-		CAMERA_PITCH_MIN, CAMERA_PITCH_MAX)
-
-
-## A 0..1 volume setting as a bus decibel value; 0 (and below) is silence.
-static func volume_db(volume: float) -> float:
-	var v := clampf(volume, 0.0, 1.0)
-	if v <= 0.0:
-		return -80.0
-	return linear_to_db(v)
 
 
 ## Safe-area margins between the window rect and the display's safe rect,
@@ -228,11 +179,9 @@ func _build_meta_bar() -> void:
 	pause_button = _meta_button("Jeda", KEY_ESCAPE)
 	speed_button = _meta_button("1×", KEY_F)
 	sound_button = _meta_button("Suara", KEY_M)
-	map_button = _meta_button("Peta", KEY_N)
 	pause_button.pressed.connect(_toggle_pause)
 	speed_button.pressed.connect(_advance_speed)
 	sound_button.pressed.connect(toggle_mute)
-	map_button.pressed.connect(func() -> void: ui.minimap.toggle())
 
 
 ## One meta button with an optional desktop shortcut key.
@@ -252,14 +201,6 @@ func _meta_button(text: String, keycode: Key) -> Button:
 
 ## Pauses or resumes the simulation. The UI keeps processing while paused.
 func _toggle_pause() -> void:
-	if menu != null:
-		if menu.screen == GameMenu.Screen.PAUSE:
-			menu.close()
-			_on_menu_resume()
-		else:
-			get_tree().paused = true
-			menu.open_pause()
-		return
 	_user_paused = not get_tree().paused
 	get_tree().paused = _user_paused
 	_paused_by_lifecycle = false
@@ -284,95 +225,8 @@ func toggle_mute() -> bool:
 func _refresh_meta_labels() -> void:
 	if speed_button != null:
 		speed_button.text = "%d×" % int(speed_multiplier)
-	if pause_button != null and is_inside_tree():
+	if pause_button != null:
 		pause_button.text = "Lanjut" if get_tree().paused else "Jeda"
-
-
-# ---------------------------------------------------------------------------
-# Menus and settings
-# ---------------------------------------------------------------------------
-
-
-## Builds the main/pause/settings overlay above the HUD and wires it.
-func _build_menu() -> void:
-	menu = GameMenu.new()
-	menu.build(ui_root)
-	menu.start_new_game.connect(_on_menu_start)
-	menu.continue_game.connect(_on_menu_continue)
-	menu.resume_game.connect(_on_menu_resume)
-	menu.restart_game.connect(_on_menu_restart)
-	menu.quit_to_menu.connect(_on_menu_quit_to_menu)
-	menu.quit_game.connect(_on_menu_quit)
-	menu.settings_changed.connect(_apply_settings)
-	_apply_settings(menu.settings)
-
-
-## Mulai/Resume: unpauses the world and closes any pause state.
-func _on_menu_start() -> void:
-	get_tree().paused = false
-	_paused_by_lifecycle = false
-	_user_paused = false
-	_refresh_meta_labels()
-
-
-## Lanjutkan: restores the save into the fresh game, then unpauses.
-func _on_menu_continue() -> void:
-	var data := SaveSystem.load_data(game.save_path)
-	if not data.is_empty():
-		game.apply_save(data)
-	_on_menu_start()
-
-
-func _on_menu_resume() -> void:
-	_on_menu_start()
-
-
-## Ulangi: reloads the scene (the save on disk is kept).
-func _on_menu_restart() -> void:
-	get_tree().paused = false
-	get_tree().reload_current_scene()
-
-
-## Menu Utama: back to the main menu with the world paused.
-func _on_menu_quit_to_menu() -> void:
-	get_tree().paused = true
-	menu.open_main()
-
-
-func _on_menu_quit() -> void:
-	get_tree().quit()
-
-
-## The SFX bus, created on first use; one-shots play through it.
-func _ensure_sfx_bus() -> int:
-	var index := AudioServer.get_bus_index(SFX_BUS)
-	if index >= 0:
-		return index
-	AudioServer.add_bus()
-	index = AudioServer.bus_count - 1
-	AudioServer.set_bus_name(index, SFX_BUS)
-	AudioServer.set_bus_send(index, "Master")
-	return index
-
-
-## Routes the one-shot players SoundBank adds under Main to the SFX bus.
-func _route_sfx_to_bus(node: Node) -> void:
-	if node is AudioStreamPlayer:
-		(node as AudioStreamPlayer).bus = SFX_BUS
-
-
-## Applies the menu settings to the live game (audio, speed, camera).
-## Graphics quality is stored for Task 38's rendering code to read.
-func _apply_settings(new_settings: Dictionary) -> void:
-	speed_multiplier = float(new_settings.get("game_speed", speed_multiplier))
-	camera_sensitivity = float(new_settings.get("camera_sensitivity", camera_sensitivity))
-	invert_y = bool(new_settings.get("invert_y", invert_y))
-	graphics_quality = int(new_settings.get("graphics_quality", graphics_quality))
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Master"),
-		volume_db(float(new_settings.get("master_volume", 1.0))))
-	AudioServer.set_bus_volume_db(_ensure_sfx_bus(),
-		volume_db(float(new_settings.get("sfx_volume", 1.0))))
-	_refresh_meta_labels()
 
 
 # ---------------------------------------------------------------------------
@@ -409,10 +263,6 @@ func _refresh_ui() -> void:
 	if game.banner > 0.0 and _last_banner <= 0.0:
 		ui.show_banner("LEVEL UP!")
 	_last_banner = game.banner
-	# Quest completion: the log advances to the next quest.
-	if _last_quest_index >= 0 and game.quests.index != _last_quest_index:
-		ui.show_toast("Quest selesai!")
-	_last_quest_index = game.quests.index
 	# The craft panel is only visible when open, so only then is it worth
 	# rewriting its 13 rows (each theme override is a redraw).
 	if ui.craft_panel.is_open():
@@ -459,8 +309,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _orbit_camera(relative: Vector2) -> void:
-	cam_yaw = orbit_yaw(cam_yaw, relative.x, camera_sensitivity)
-	cam_pitch = orbit_pitch(cam_pitch, relative.y, camera_sensitivity, invert_y)
+	cam_yaw -= relative.x * CAMERA_DRAG_SENS
+	cam_pitch = clampf(cam_pitch + relative.y * CAMERA_DRAG_SENS,
+			CAMERA_PITCH_MIN, CAMERA_PITCH_MAX)
 	_camera_idle = 0.0
 
 

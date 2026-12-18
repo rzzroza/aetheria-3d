@@ -594,7 +594,8 @@ pub fn update_resources(resources: &mut [ResourceNode], dt: f32, graph: &mut Gra
     }
 }
 
-/// Pushes the player out of prop collisions (circle vs circle on XZ).
+/// Pushes the player out of prop collisions using circle-vs-circle on XZ plane.
+/// Modifies `pos` to separate from overlapping resources.
 pub fn collide_player(pos: &mut Vector3<f32>, resources: &[ResourceNode]) {
     for resource in resources {
         if resource.depleted {
@@ -699,7 +700,7 @@ pub struct Building {
     pub position: Vector3<f32>,
     pub yaw: f32,
 }
-
+/// Returns surfaces for building types such as campfires and walls.
 fn building_surfaces(kind: ItemId) -> Option<Vec<fyrox::scene::mesh::surface::Surface>> {
     let t = |x: f32, y: f32, z: f32| Matrix4::new_translation(&Vector3::new(x, y, z));
     let s = |x: f32, y: f32, z: f32| Matrix4::new_nonuniform_scaling(&Vector3::new(x, y, z));
