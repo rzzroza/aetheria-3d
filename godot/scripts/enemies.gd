@@ -47,6 +47,8 @@ class Enemy:
 	## Material of the body sphere, tinted by the hit flash.
 	var body_mat: StandardMaterial3D
 	var attack_cd := 0.0
+	## Brute pounce recovery (werewolf-like charge).
+	var pounce_cd := 0.0
 	## Remaining seconds of the white hit flash.
 	var flash := 0.0
 	var bob := 0.0
@@ -177,6 +179,7 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 		var enemy: Enemy = enemies[i]
 		enemy.bob += dt * 3.0
 		enemy.attack_cd = maxf(enemy.attack_cd - dt, 0.0)
+		enemy.pounce_cd = maxf(enemy.pounce_cd - dt, 0.0)
 
 		# Hit flash decays and tints the body material toward white.
 		if enemy.flash > 0.0:
@@ -204,11 +207,21 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 			pass  # Axii: no chase, no attack while stunned.
 		elif dist > ATTACK_RANGE:
 			var speed: float = st["speed"] * (SLOW_FACTOR if enemy.slow > 0.0 else 1.0)
-			var step := speed * dt / maxf(dist, 1e-4)
-			enemy.pos.x += dx * step
-			enemy.pos.z += dz * step
+			var dir := Vector3(dx, 0.0, dz) / maxf(dist, 1e-4)
+			match enemy.kind:
+				EnemyKind.BRUTE:
+					# Werewolf: charges in from mid range, then recovers.
+					if enemy.pounce_cd <= 0.0 and dist < 8.0:
+						speed *= 2.4
+						if dist < 4.0:
+							enemy.pounce_cd = 5.0
+				EnemyKind.SWIFT:
+					# Wraith: drifts sideways instead of beelining.
+					dir = (dir + Vector3(-dir.z, 0.0, dir.x) * sin(enemy.bob) * 0.7).normalized()
+			enemy.pos.x += dir.x * speed * dt
+			enemy.pos.z += dir.z * speed * dt
 		elif enemy.attack_cd <= 0.0:
-			enemy.attack_cd = ATTACK_INTERVAL
+			enemy.attack_cd = ATTACK_INTERVAL * (0.6 if enemy.kind == EnemyKind.SWIFT else 1.4 if enemy.kind == EnemyKind.BRUTE else 1.0)
 			enemy.lunge = 0.18
 			var flat := Vector2(dx, dz).length()
 			enemy.lunge_dir = Vector3(dx / maxf(flat, 1e-4), 0.0, dz / maxf(flat, 1e-4))
@@ -271,7 +284,7 @@ func damage_in_cone(player_pos: Vector3, player_yaw: float, range_m: float,
 				enemy.pos.z += away.z / flat * 0.6
 			if enemy.hp <= 0.0:
 				var dead := _swap_remove(i)
-				deaths.append({"pos": dead.pos, "xp": dead.xp, "color": dead.body_color})
+				deaths.append({"pos": dead.pos, "xp": dead.xp, "color": dead.body_color, "kind": dead.kind})
 				_free_shade(dead)
 				continue
 		i += 1

@@ -396,3 +396,25 @@ func test_elites_are_gold_and_tougher_from_day_three() -> void:
 		break
 	check(found, "a gold elite spawns within 60 seeded attempts on day 3")
 	parent.free()
+
+
+func test_brute_pounces_at_mid_range_then_recovers() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(17)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	enemy.kind = EnemyManager.EnemyKind.BRUTE
+	enemy.pos = Vector3(0.0, 0.0, 7.0)
+	enemy.pounce_cd = 0.0
+	_update(mgr, 0.2, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_almost(Vector2(enemy.pos.x, enemy.pos.z).length(), 7.0 - 1.88 * 2.4 * 0.2, 1e-2,
+		"the werewolf charges at 2.4x speed inside 8 m")
+	check_eq(enemy.pounce_cd, 0.0, "still charging while farther than 4 m")
+	enemy.pos = Vector3(0.0, 0.0, 3.5)
+	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
+	check(enemy.pounce_cd > 0.0, "the pounce goes on cooldown at close range")
+	parent.free()
