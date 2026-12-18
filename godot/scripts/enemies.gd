@@ -265,6 +265,7 @@ static func _spawn_position(player_pos: Vector3, rng: GameRng) -> Vector3:
 	var limit := World.WORLD_HALF - 6.0
 	var best := Vector3(player_pos.x, 0.0, player_pos.z)
 	var best_dist := -1.0
+	var found := false
 	for attempt in SPAWN_ATTEMPTS:
 		var angle := rng.range_f32(0.0, TAU)
 		var dist := rng.range_f32(SPAWN_MIN_DIST, SPAWN_MAX_DIST)
@@ -275,7 +276,17 @@ static func _spawn_position(player_pos: Vector3, rng: GameRng) -> Vector3:
 			best = Vector3(x, 0.0, z)
 			best_dist = d
 		if d >= SPAWN_MIN_FROM_PLAYER:
+			found = true
 			break
+	# If no candidate satisfied the minimum safe distance, force one by moving
+	# the best pick outward from the player until it is far enough away.
+	if not found:
+		var to_best := Vector2(best.x - player_pos.x, best.z - player_pos.z)
+		if to_best.length() < 1e-4:
+			to_best = Vector2(SPAWN_MIN_FROM_PLAYER, 0.0)
+		to_best = to_best.normalized() * SPAWN_MIN_FROM_PLAYER
+		best.x = clampf(player_pos.x + to_best.x, -limit, limit)
+		best.z = clampf(player_pos.z + to_best.y, -limit, limit)
 	best.y = World.terrain_height(best.x, best.z)
 	return best
 

@@ -2,7 +2,7 @@
 
 use fyrox::{
     core::pool::Handle,
-    graph::BaseSceneGraph,
+    graph::SceneGraph,
     scene::{
         base::BaseBuilder,
         graph::Graph,

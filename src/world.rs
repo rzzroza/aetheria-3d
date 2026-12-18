@@ -605,7 +605,7 @@ pub fn collide_player(pos: &mut Vector3<f32>, resources: &[ResourceNode]) {
         let dx = pos.x - resource.position.x;
         let dz = pos.z - resource.position.z;
         let dist_sq = dx * dx + dz * dz;
-        if dist_sq < radius * radius && dist_sq > 1e-6 {
+        if dist_sq < radius * radius && dist_sq > 1e-4 {
             let dist = dist_sq.sqrt();
             let push = (radius - dist) / dist;
             pos.x += dx * push;
