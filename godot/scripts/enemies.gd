@@ -29,6 +29,8 @@ const ATTACK_INTERVAL := 1.2
 const DESPAWN_DIST := 60.0
 ## Seconds a hit tints the body white.
 const FLASH_SECS := 0.15
+## Movement multiplier while under a slowing sign (Yrden).
+const SLOW_FACTOR := 0.5
 ## Elite shades (day 3+) wear these colors.
 const ELITE_BODY := Color8(210, 175, 60)
 const ELITE_EYE := Color8(255, 240, 150)
@@ -53,6 +55,9 @@ class Enemy:
 	var lunge_dir := Vector3.ZERO
 	## Hurt wobble timer (visual only).
 	var hurt := 0.0
+	## Remaining seconds of sign status effects (0 = unaffected).
+	var slow := 0.0
+	var stun := 0.0
 
 
 ## Live shades, and the countdown to the next night spawn.
@@ -182,6 +187,8 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 			enemy.lunge = maxf(enemy.lunge - dt, 0.0)
 		if enemy.hurt > 0.0:
 			enemy.hurt = maxf(enemy.hurt - dt, 0.0)
+		enemy.slow = maxf(enemy.slow - dt, 0.0)
+		enemy.stun = maxf(enemy.stun - dt, 0.0)
 
 		var st := kind_stats(enemy.kind, day)
 		var dx := player_pos.x - enemy.pos.x
@@ -193,8 +200,11 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 			_free_shade(_swap_remove(i))
 			continue
 
-		if dist > ATTACK_RANGE:
-			var step: float = st["speed"] * dt / maxf(dist, 1e-4)
+		if enemy.stun > 0.0:
+			pass  # Axii: no chase, no attack while stunned.
+		elif dist > ATTACK_RANGE:
+			var speed: float = st["speed"] * (SLOW_FACTOR if enemy.slow > 0.0 else 1.0)
+			var step := speed * dt / maxf(dist, 1e-4)
 			enemy.pos.x += dx * step
 			enemy.pos.z += dz * step
 		elif enemy.attack_cd <= 0.0:
@@ -229,6 +239,16 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 				var push := delta / d * (1.0 - d) * 0.5
 				ea.pos += push
 				eb.pos -= push
+
+
+## Applies sign status effects to every shade within `radius` of `center`:
+## `slow_secs` of half-speed movement and/or `stun_secs` of frozen action.
+func apply_area(center: Vector3, radius: float, slow_secs: float, stun_secs: float) -> void:
+	for enemy: Enemy in enemies:
+		var d := Vector2(enemy.pos.x - center.x, enemy.pos.z - center.z).length()
+		if d <= radius:
+			enemy.slow = maxf(enemy.slow, slow_secs)
+			enemy.stun = maxf(enemy.stun, stun_secs)
 
 
 ## Damages every shade inside the player's frontal melee cone. Returns the

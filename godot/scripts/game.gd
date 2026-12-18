@@ -15,6 +15,7 @@ extends RefCounted
 ## value until the writer changes them.
 const INTENT_KEYS := {
 	"attack": false,
+	"sign": -1,
 	"quick_eat": false,
 	"respawn": false,
 	"sleep": false,
@@ -32,6 +33,10 @@ var time := TimeOfDay.new()
 var level := Progression.Level.new()
 var quests := Progression.QuestLog.new()
 var enemies := EnemyManager.new()
+## Witcher signs: cooldowns plus the Quen and Yrden windows.
+var signs := Signs.new()
+## Eleri, the sorceress companion (affinity, orders, support abilities).
+var companion := CompanionSystem.new()
 var buildings: Array = []
 var resources: Array = []
 var rng: GameRng
@@ -83,6 +88,7 @@ static func new_game(parent: Node3D, load_save: bool = true) -> Game:
 	World.build_terrain(parent)
 	game.resources = World.spawn_resources(parent, game.rng)
 	game.player = Player.spawn(parent)
+	game.companion.spawn_avatar(parent)
 	if load_save:
 		var data := SaveSystem.load_data(game.save_path)
 		if not data.is_empty():
@@ -161,9 +167,22 @@ func update(dt: float, intent: Bot.IntentFrame) -> void:
 		trauma.add(0.5)
 		vignette = 0.25
 
+	# Companion: she follows, wards, heals and fights on her own cooldowns.
+	var companion_result := companion.tick(game_dt, player.pos, player.stats, enemies)
+	var companion_deaths: Array = companion_result["deaths"]
+	_handle_deaths(companion_deaths)
+
 	# Player melee attack.
 	if intent.attack and not dead:
 		_attack()
+
+	# Signs: age cooldowns, keep the Yrden field slowing shades inside it,
+	# then cast the requested sign.
+	signs.tick(game_dt)
+	if signs.yrden_timer > 0.0:
+		enemies.apply_area(signs.yrden_pos, Signs.YRDEN_RADIUS, 0.2, 0.0)
+	if intent.sign >= 0 and not dead:
+		_cast_sign(intent.sign)
 
 	# Death and respawn.
 	if player.stats.is_dead():
@@ -221,6 +240,7 @@ func snapshot() -> Dictionary:
 		"buildings": building_list,
 		"dead": dead,
 		"quest": _quest_snapshot(),
+		"companion": companion.summary(),
 	}
 
 
@@ -282,6 +302,7 @@ func save_game() -> void:
 		"quest_index": quests.index,
 		"quest_progress": int(quests.current().get("progress", 0)),
 		"buildings": building_list,
+		"companion": companion.to_save(),
 	}, save_path)
 
 
@@ -322,6 +343,8 @@ func apply_save(data: Dictionary) -> void:
 		var node := World.spawn_building(building["kind"], pos, yaw, parent)
 		if node != null:
 			buildings.append(World.Building.new(building["kind"], node, pos, yaw))
+	var companion_data: Dictionary = data.get("companion", {})
+	companion.from_save(companion_data)
 
 
 ## Sky clear color (index 0) and ambient light color (index 1) for the
@@ -397,6 +420,28 @@ func quick_eat() -> bool:
 		if eat_item(item):
 			return true
 	return false
+
+
+## Companion orders shared by the UI and the bot: follow/wait toggle.
+func toggle_companion() -> int:
+	return companion.toggle_follow()
+
+
+## Gifts one carried item to the companion (raises affinity).
+func gift_to_companion(item: int) -> bool:
+	var given := companion.give_gift(item, inventory)
+	if given:
+		sfx_events.append(&"pickup")
+	return given
+
+
+## Confesses to the companion - the only way the romance advances.
+func confess_to_companion() -> bool:
+	var started := companion.confess()
+	if started:
+		banner = 2.5
+		sfx_events.append(&"levelup")
+	return started
 
 
 ## Grants XP and applies the level-up bonuses (max HP, bonus damage).
@@ -525,7 +570,24 @@ func _attack() -> void:
 	var damage := Inventory.best_weapon_damage(inventory) + bonus_damage
 	var forward := Vector3(sin(player.yaw), 0.0, cos(player.yaw))
 	particle_systems.combat_hit(player.pos + forward * 1.5 + Vector3(0.0, 1.0, 0.0), forward, parent)
-	var deaths := enemies.damage_in_cone(player.pos, player.yaw, 2.6, damage)
+	_handle_deaths(enemies.damage_in_cone(player.pos, player.yaw, 2.6, damage))
+
+
+## Casts one sign if the player has the stamina: spends it, lets Signs apply
+## the effect and handles the shades Igni/Aard slew.
+func _cast_sign(sign_id: int) -> void:
+	if player.stats.stamina < Signs.STAMINA_COST:
+		return
+	var result := signs.cast(sign_id, player.pos, player.yaw, enemies)
+	if not bool(result["ok"]):
+		return
+	player.stats.stamina -= Signs.STAMINA_COST
+	sfx_events.append(&"hit")
+	_handle_deaths(result["deaths"])
+
+
+## Shared kill bookkeeping for melee and signs: XP, quests, FX and drops.
+func _handle_deaths(deaths: Array) -> void:
 	for death in deaths:
 		var death_pos: Vector3 = death["pos"]
 		var death_color: Color = death["color"]
@@ -551,8 +613,13 @@ func _attack() -> void:
 func _on_enemy_hit(damage: float) -> void:
 	if hurt_cd > 0.0:
 		return
-	player.stats.damage(damage)
-	_hurt_accum += damage
+	var applied := damage
+	if signs.quen_timer > 0.0:
+		applied *= 1.0 - Signs.QUEN_REDUCTION
+	if companion.ward_timer > 0.0:
+		applied *= 1.0 - CompanionSystem.WARD_REDUCTION
+	player.stats.damage(applied)
+	_hurt_accum += applied
 	hurt_cd = 0.6
 	sfx_events.append(&"hurt")
 

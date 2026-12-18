@@ -57,7 +57,7 @@ static func load_data(path: String = SAVE_PATH) -> Dictionary:
 
 ## Normalized in-memory form of a save dictionary (JSON or native types).
 static func _from_save(raw: Dictionary) -> Dictionary:
-	return {
+	var data := {
 		"version": SAVE_VERSION,
 		"player_pos": _vec3(raw.get("player_pos"), Vector3.ZERO),
 		"hp": _number(raw.get("hp"), Player.Stats.MAX_HP),
@@ -74,6 +74,11 @@ static func _from_save(raw: Dictionary) -> Dictionary:
 		"bonus_damage": _number(raw.get("bonus_damage"), 0.0),
 		"quest_progress": maxi(_whole(raw.get("quest_progress"), 0), 0),
 	}
+	# The companion section is optional: old saves (and empty ones) omit it.
+	var companion: Dictionary = raw.get("companion", {}) if typeof(raw.get("companion")) == TYPE_DICTIONARY else {}
+	if not companion.is_empty():
+		data["companion"] = companion
+	return data
 
 
 ## JSON form of a (possibly partial) save dictionary: every schema field is
@@ -106,6 +111,7 @@ static func _to_save(data: Dictionary) -> Dictionary:
 		"max_hp": d["max_hp"],
 		"bonus_damage": d["bonus_damage"],
 		"quest_progress": d["quest_progress"],
+		"companion": d.get("companion", {}),
 	}
 
 

@@ -21,7 +21,9 @@ class IntentFrame:
 	var sprint := false
 	var jump := false
 	var interact := false
+	## Edge intents. `sign` casts a Signs.Sign when >= 0.
 	var attack := false
+	var sign := -1
 	var quick_eat := false
 	var respawn := false
 	var sleep := false
@@ -207,6 +209,13 @@ func act_fight(s: Dictionary, frame: IntentFrame) -> void:
 		steer_toward(enemy_pos, s, frame)
 	if to_enemy.length() <= ATTACK_REACH:
 		frame.attack = true
+	# Signs: Quen shield when hurt, Igni when the shade is in fire range.
+	var hp := float(s.get("hp", 100.0))
+	var max_hp := maxf(float(s.get("max_hp", 100.0)), 1.0)
+	if hp < max_hp * 0.5:
+		frame.sign = Signs.Sign.QUEN
+	elif to_enemy.length() <= Signs.IGNI_RANGE:
+		frame.sign = Signs.Sign.IGNI
 
 
 ## FLEE: run away from the nearest enemy. Beside a campfire the bot stays put
