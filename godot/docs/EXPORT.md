@@ -143,12 +143,13 @@ lewat jalur yang sama dengan aksi UI (mis. tombol craft).
 godot/
 ├── project.godot        # konfigurasi project (resolusi 1280x720, landscape, mobile)
 ├── export_presets.cfg   # preset Android dan iOS
-├── icon.svg             # satu-satunya file aset (ikon aplikasi)
+├── icon.svg             # ikon aplikasi
+├── assets/              # aset HD CC0: models/ textures/ audio/ sky/ + CREDITS.md
 ├── scenes/main.tscn     # scene utama: kamera + layer UI
 ├── scripts/             # game (simulasi), world, player, inventory, enemies, progression,
 │                        # save, fx, sound, ui, bot, main
 ├── tests/               # test runner headless + suite per sistem
-└── docs/EXPORT.md       # dokumen ini
+└── docs/EXPORT.md       # dokumen ini (PROFILING.md untuk performa)
 ```
 
 ## Ukuran & performa
@@ -159,31 +160,43 @@ software, jadi bukan acuan HP; fps nyata harus diukur di device.
 
 | Item | Nilai |
 |---|---|
-| Ukuran project `godot/` (tanpa `.godot/` dan `build/`) | 378 KB (377.933 byte; ±0,7 MB di disk) |
-| Import cache `godot/.godot/` (di-ignore) | 11 KB |
-| Aset committed | `icon.svg` 367 B + placeholder README (tidak ada PNG/GLB) |
-| APK CI terakhir (sebelum art pass) | 28,4 MB (28.396.188 byte) |
-| APK CI final (commit `41515be`, semua art pass + hardening) | 28,4 MB (28.417.117 byte) |
-| - isi project di dalam APK (`assets/`) | 95 KB |
-| - library native Godot arm64 (uncompressed) | 77,6 MB (2 file) |
+| Ukuran project `godot/` (tanpa `.godot/` dan `build/`) | 119 MB (118.969.286 byte) |
+| Import cache `godot/.godot/` (di-ignore) | ±169 MB, dibangun ulang oleh `--import` |
+| Aset committed di `godot/assets/` | 118,2 MB, 359 file: model 54,8 MB, tekstur 42,1 MB, audio 18,4 MB, sky 3,2 MB + CREDITS.md |
+| Vault lokal `game3d/.vault/` (di-ignore, tidak dikirim) | 5,40 GB (5.396.283.828 byte), 547 file, 183 set tekstur 4k |
+| APK terakhir yang di-build | 28,4 MB (28.417.117 byte, `build-final/aetheria3d.apk`) |
 
-- Budget ukuran aplikasi 5 GB: APK 28,4 MB sekitar 0,6% budget, source project di
-  bawah 1 MB. Masih sangat jauh di bawah batas.
-- Working tree repo sekitar 6,5 GB hampir seluruhnya `target/` (cache build Rust,
-  di-ignore) - bukan bagian aplikasi Godot yang dikirim.
-- Cache `user://` tidak tumbuh tanpa batas: `texture_cache/v1/` maksimal 5 PNG
-  512x512 (755 KB total: `ui_panel` 84 KB, `leaves` 146 KB, `bark` 153 KB,
-  `terrain_grass` 171 KB, `rock` 180 KB); nama file tetap dan ditimpa, versi
-  direktori bisa di-bump bila painter berubah. `shader_cache/` sekitar 4 MB
-  dikelola engine.
-- Performa lokal di Xvfb 1280x720 (Vulkan lavapipe, software): 1,4 fps,
-  640 draw call, 257.924 primitive, 848 object. Target 60 fps di HP mid-range
-  (Mobile renderer), jadi angka fps final wajib diukur di device.
-- Test: `262 tests, 0 failed`; smoke 300 frame (`--quit-after 300`) tanpa error.
-- APK final setelah art pass: ukurannya dicatat setelah run GitHub Actions pada push
-  selesai; workflow `build-android` harus hijau dan artifact `apk` berisi
-  `build/aetheria3d.apk`. Angka di tabel di atas berasal dari APK CI terakhir
-  sebelum art pass, jadi bukan ukuran final.
+- APK di atas dibangun sebelum asset pass terakhir: ukuran final wajib diambil
+  dari artifact CI setelah push. Workflow `build-android` harus hijau dan
+  artifact `apk` berisi `build/aetheria3d.apk`.
+- Vault 5-10 GB adalah budget perpustakaan lokal, bukan target APK: Play
+  membatasi base APK sekitar 200 MB (total ±4 GB dengan asset delivery), jadi
+  hanya aset yang di-wire ke `godot/assets/` yang ikut dikirim. Detail:
+  `docs/vault.md` di root repo.
+- Kredit aset CC0: `godot/assets/CREDITS.md`.
+- Working tree repo besar karena `target/` (cache build Rust) dan `.vault/` -
+  keduanya di-ignore, bukan bagian aplikasi Godot yang dikirim.
+- Test: jalankan harness headless (lihat atas); baris terakhir harus
+  `N tests, 0 failed`. Smoke 300 frame (`--quit-after 300`) tanpa error.
+  Angka fps lokal Xvfb (rasterizer software) bukan acuan HP.
+
+### Target fps 60 / 90 / 120
+
+Preset kualitas di menu (`user://settings.cfg`, section `graphics`, key
+`quality` = 0/1/2) memasang plafon `Engine.max_fps` 60/90/120:
+
+| | Rendah (60) | Sedang (90) | Tinggi (120) |
+|---|---|---|---|
+| Shadow matahari | off | on, 2048, 2 split 45 m | on, 2048, 2 split 45 m |
+| Glow | off | on, intensity 0.3 | on, intensity 0.4 |
+| MSAA 3D | off | off | 2x |
+| Terrain segmen | 96 | 128 | 192 |
+| Cap partikel debris | 24 | 48 | 96 |
+| 3D resolution scale | 0,75 | 1,0 | 1,0 |
+
+Panel HP tetap penentu akhir (60 Hz menghentikan semua preset di 60 fps).
+Tabel lengkap, cara mengukur fps/p95 di device, dan checklist profiling ada di
+`godot/docs/PROFILING.md`.
 
 ## iOS via CI
 

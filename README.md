@@ -3,8 +3,10 @@
 Game survival-crafting 3D offline berbasis Rust + [Fyrox](https://fyrox.rs) 1.0.
 Ini adalah versi 3D dari Aetheria (game web 2D ada di `../web/`).
 
-Semua aset dibuat secara prosedural dari primitif (tanpa file gambar/model
-eksternal), jadi tidak ada dependensi aset dan semuanya gratis.
+Versi desktop Rust memakai aset prosedural dari primitif (tanpa file
+gambar/model eksternal). Versi Godot (`godot/`) menyimpan aset HD CC0 dari
+Poly Haven di `godot/assets/`, dengan fallback prosedural - lihat
+[Aset & vault](#aset--vault).
 
 ## Build & Jalankan
 
@@ -97,4 +99,28 @@ Port HP (Android; preset iOS ada tapi belum pernah di-build) ada di `godot/`: Go
 memainkan seluruh loop survival-crafting secara otomatis. APK dihasilkan CI
 (`.github/workflows/android.yml`, artifact `apk`). Cara menjalankan, test, dan export
 Android/iOS ada di `godot/docs/EXPORT.md`.
+
+## Aset & vault
+
+- Aset yang dikirim: `godot/assets/` ±118 MB (359 file) - model glTF, tekstur
+  1k JPG, audio OGG/WAV, dan HDRI 1k, semuanya CC0. Kredit lengkap:
+  `godot/assets/CREDITS.md`.
+- Vault lokal: `game3d/.vault/` 5,40 GB (547 file, di-ignore git, tidak pernah
+  dikirim) berisi 183 set tekstur 4k Poly Haven. Isi/refill/cara wiring:
+  [docs/vault.md](docs/vault.md).
+- APK terakhir yang di-build 28,4 MB; angka itu sebelum asset pass terakhir dan
+  wajib diukur ulang dari artifact CI setelah push.
+
+## Target fps & preset kualitas
+
+Menu pengaturan punya tiga preset kualitas, masing-masing memasang plafon fps
+(panel HP tetap penentu akhir):
+
+| Preset | Target | Yang berubah |
+|---|---|---|
+| Rendah | 60 fps | shadow off, glow off, MSAA off, fog tanpa sky, terrain 96 segmen, cap partikel 24, 3D scale 0,75 |
+| Sedang | 90 fps | shadow on 2048/2 split 45 m, glow 0.3, fog 0.008, terrain 128 segmen, cap partikel 48, 3D scale 1,0 |
+| Tinggi | 120 fps | seperti Sedang + glow 0.4, MSAA 3D 2x, terrain 192 segmen, cap partikel 96, anisotropic 4x |
+
+Detail, cara mengukur di device, dan checklist profiling: `godot/docs/PROFILING.md`.
 
