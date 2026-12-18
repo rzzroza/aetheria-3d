@@ -353,13 +353,17 @@ func _meets(requires: Variant) -> bool:
 		return bool(requires.call(_context))
 	if requires is Dictionary:
 		var cond: Dictionary = requires
-		if cond.is_empty():
-			return true
-		if cond.has("affinity"):
-			return float(_context.get("affinity", 0.0)) >= float(cond["affinity"])
-		if cond.has("active_contract"):
-			return str(_context.get("active_contract", "")) == str(cond["active_contract"])
-		return false
+		for key: String in cond:
+			match key:
+				"affinity":
+					if float(_context.get("affinity", 0.0)) < float(cond[key]):
+						return false
+				"active_contract":
+					if str(_context.get("active_contract", "")) != str(cond[key]):
+						return false
+				_:
+					return false
+		return true
 	return true
 
 

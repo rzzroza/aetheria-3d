@@ -82,6 +82,17 @@ func test_contract_gate_hides_and_shows() -> void:
 	check_eq(active.current()["choices"].size(), 2, "the matching contract reveals it")
 
 
+func test_multi_key_requires_must_meet_every_key() -> void:
+	var system := _new_system({"affinity": 10.0, "active_contract": "wolf"})
+	check(system._meets({"affinity": 5.0, "active_contract": "wolf"}), "both keys met passes")
+	check(not system._meets({"affinity": 5.0, "active_contract": "boar"}),
+		"wrong contract fails despite enough affinity")
+	check(not system._meets({"affinity": 50.0, "active_contract": "wolf"}),
+		"low affinity fails despite the contract")
+	check(system._meets({}), "empty requires passes")
+	check(not system._meets({"unknown": 1}), "unknown key fails")
+
+
 func test_callable_condition() -> void:
 	DialogueSystem.TREES[TEMP_TREE] = {"nodes": {
 		"start": {

@@ -150,8 +150,9 @@ static func build_terrain(parent: Node3D) -> MeshInstance3D:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := StandardMaterial3D.new()
 	material.albedo_texture = Textures.terrain_albedo()
-	material.normal_map = Textures.terrain_normal()
-	material.normal_map_scale = 0.15
+	material.normal_enabled = true
+	material.normal_texture = Textures.terrain_normal()
+	material.normal_scale = 0.15
 	material.roughness = 1.0
 	material.metallic = 0.0
 	# Grazing-angle ground is the worst case for texture shimmer.

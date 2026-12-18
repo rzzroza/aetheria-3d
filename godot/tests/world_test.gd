@@ -88,3 +88,15 @@ func test_normal_unit_upward() -> void:
 		var n := World.terrain_normal(p.x, p.y)
 		check_almost(n.length(), 1.0, 1e-4, "normal not unit at %s: %f" % [p, n.length()])
 		check(n.y > 0.0, "normal not upward at %s: %s" % [p, n])
+
+
+func test_terrain_material_enables_normal_map() -> void:
+	var root := Node3D.new()
+	var terrain := World.build_terrain(root)
+	var material := terrain.mesh.surface_get_material(0) as StandardMaterial3D
+	check(material != null, "terrain has a material")
+	if material != null:
+		check(material.normal_enabled, "terrain normal mapping is enabled")
+		check(material.normal_texture != null, "terrain normal texture is set")
+		check_almost(material.normal_scale, 0.15, 1e-4, "terrain normal scale")
+	root.free()
