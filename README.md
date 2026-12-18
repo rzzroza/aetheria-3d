@@ -1,7 +1,17 @@
 # Aetheria 3D
 
-Game survival-crafting 3D offline berbasis Rust + [Fyrox](https://fyrox.rs) 1.0.
-Ini adalah versi 3D dari Aetheria.
+<p align="center">
+  <img src="screenshots/polish-2.png" width="720" alt="Gameplay Aetheria 3D">
+</p>
+
+<p align="center">
+  <a href="https://github.com/rzzroza/aetheria-3d/actions/workflows/rust-ci.yml"><img src="https://github.com/rzzroza/aetheria-3d/actions/workflows/rust-ci.yml/badge.svg" alt="Rust CI"></a>
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT">
+  <img src="https://img.shields.io/badge/Rust-stable-000?logo=rust" alt="Rust">
+  <img src="https://img.shields.io/badge/Godot-4.7-478cbf?logo=godotengine&logoColor=white" alt="Godot">
+</p>
+
+Game survival-crafting 3D offline berbasis Rust + [Fyrox](https://fyrox.rs) 1.0, dengan port mobile Godot 4.7. Versi 3D dari Aetheria.
 
 Versi desktop Rust memakai aset prosedural dari primitif (tanpa file
 gambar/model eksternal). Versi Godot (`godot/`) menyimpan aset HD CC0 dari
