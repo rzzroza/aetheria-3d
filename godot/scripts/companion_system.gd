@@ -10,6 +10,9 @@ extends RefCounted
 
 enum State { FOLLOW, WAIT }
 
+## Preloaded by path so the avatar does not depend on the global class cache.
+const CharacterKitScript := preload("res://scripts/character_kit.gd")
+
 const NAME := "Eleri"
 const MAX_AFFINITY := 100.0
 ## Affinity needed before a confession can start the romance.
@@ -204,9 +207,19 @@ func tick(dt: float, player_pos: Vector3, stats: Player.Stats, enemies: EnemyMan
 	return result
 
 
-## Builds the primitive sorceress avatar under `parent` (robe, torso, head,
-## hair, staff and orb). Returns the root node.
+## Builds the sorceress avatar under `parent`: the rigged character kit when
+## imported (idle playing), else primitives (robe, torso, head, hair, staff
+## and orb). Returns the root node.
 func spawn_avatar(parent: Node3D) -> Node3D:
+	if CharacterKitScript.available():
+		avatar = CharacterKitScript.build("cook", {
+			"shirt": "#6a3fa0", "trousers": "#3a2a55", "boots": "#2a1f3a",
+			"hair": "#3a1f14", "linen": "#d8c8f0",
+		})
+		avatar.name = "Companion"
+		avatar.scale = Vector3.ONE * 0.92
+		parent.add_child(avatar)
+		return avatar
 	avatar = Node3D.new()
 	avatar.name = "Companion"
 	var robe := Models.add_part(avatar, Models.cone_mesh(10, 0.45, 1.3),

@@ -94,6 +94,7 @@ var _hurt_accum := 0.0
 static func new_game(parent: Node3D, load_save: bool = true) -> Game:
 	var game := Game.new()
 	game.parent = parent
+	game.enemies.rigged_visuals = true
 	game.rng = GameRng.new_seeded(Time.get_ticks_usec() ^ GameRng.DEFAULT_SEED)
 	World.build_terrain(parent)
 	game.resources = World.spawn_resources(parent, game.rng)

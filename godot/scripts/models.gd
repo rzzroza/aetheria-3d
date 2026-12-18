@@ -10,11 +10,17 @@ extends RefCounted
 ## wall.glb, floor.glb, shade.glb, swift.glb, brute.glb) into that folder and
 ## the matching prop swaps automatically on the next run.
 
+## Preloaded by path so the factory does not depend on the global class cache.
+const CharacterKitScript := preload("res://scripts/character_kit.gd")
+
 ## Folder the generated GLBs live in (empty until real assets are dropped in).
 const DIR := "res://assets/models/"
 
 ## GLB stem of each EnemyManager.EnemyKind, indexed by kind.
 const ENEMY_MODELS := ["shade", "swift", "brute"]
+
+## Character-kit preset per enemy kind for the rigged path.
+const ENEMY_PRESETS := ["smith", "angler", "miner"]
 
 
 # ---------------------------------------------------------------------------
@@ -256,16 +262,35 @@ static func floor() -> Node3D:
 const JOINTS := {"leg_l": "LegL", "leg_r": "LegR", "arm_l": "ArmL", "arm_r": "ArmR"}
 
 
-## Builds the player avatar under `parent` and returns the four animatable
-## joints {leg_l, leg_r, arm_l, arm_r}. A player.glb replaces the primitive
-## body; invisible joint pivots are kept so the walk and attack math still
-## runs without a rig.
+## Builds the player avatar under `parent` and returns the animatable
+## joints {leg_l, leg_r, arm_l, arm_r} plus, for a rigged character, the
+## {animation_player, skeleton} drive. The KayKit character kit replaces the
+## primitive body when imported; a player.glb keeps the joint-pivot path;
+## otherwise the jointed primitives are the fallback.
 static func player(parent: Node3D) -> Dictionary:
+	if CharacterKitScript.available():
+		var kit := CharacterKitScript.build("islander")
+		parent.add_child(kit)
+		return {
+			"animation_player": kit.get_node_or_null("AnimationPlayer"),
+			"skeleton": _find_node_of_type(kit, "Skeleton3D"),
+		}
 	var glb := load_model("player")
 	if glb != null:
 		parent.add_child(glb)
 		return _joint_pivots(parent)
 	return _player_avatar(parent)
+
+
+## First descendant of `node` whose class matches `type_name`, or null.
+static func _find_node_of_type(node: Node, type_name: String) -> Node:
+	for child in node.get_children():
+		if child.is_class(type_name):
+			return child
+		var hit := _find_node_of_type(child, type_name)
+		if hit != null:
+			return hit
+	return null
 
 
 ## The jointed primitive avatar: articulated limbs (hip/knee, shoulder/elbow)
@@ -401,13 +426,22 @@ static func _joint_pivots(parent: Node3D) -> Dictionary:
 ## Visual for one enemy kind: the kind's GLB when present, else the primitive
 ## shade (body sphere plus two eyes). `body_mat` drives the hit flash: the
 ## primitive body uses it directly, a GLB gets it as a material override.
-static func enemy(kind: int, body_mat: StandardMaterial3D = null, eye := Color.WHITE) -> Node3D:
+## `rigged` opts into the animated character kit (enemies.gd does; the
+## primitive contract stays the default for tools and tests).
+static func enemy(kind: int, body_mat: StandardMaterial3D = null, eye := Color.WHITE, rigged := false) -> Node3D:
 	var mat := body_mat
 	if mat == null:
 		mat = StandardMaterial3D.new()
 		mat.albedo_color = Color.WHITE
 	if kind < 0 or kind >= ENEMY_MODELS.size():
 		push_error("Models.enemy: unknown enemy kind %d (expected 0..%d)" % [kind, ENEMY_MODELS.size() - 1])
+	if rigged and CharacterKitScript.available():
+		var preset: String = ENEMY_PRESETS[clampi(kind, 0, ENEMY_PRESETS.size() - 1)]
+		return CharacterKitScript.build(preset, {
+			"shirt": mat.albedo_color,
+			"trousers": mat.albedo_color.darkened(0.45),
+			"boots": mat.albedo_color.darkened(0.6),
+		})
 	var name: String = ENEMY_MODELS[clampi(kind, 0, ENEMY_MODELS.size() - 1)]
 	var glb := load_model(name)
 	if glb != null:

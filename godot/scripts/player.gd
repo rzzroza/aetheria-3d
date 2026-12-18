@@ -94,6 +94,10 @@ var _torso: Node3D
 var _head: Node3D
 var _torso_rest_y := 0.0
 var _torso_rest_scale := Vector3.ONE
+## Rigged-character drive: when the avatar comes from the character kit the
+## AnimationPlayer owns the pose and the procedural joints below stay null.
+var _anim_player: AnimationPlayer
+var _anim_state := ""
 
 
 ## Creates the player avatar under `parent`, standing on the terrain at
@@ -114,6 +118,8 @@ func try_attack() -> bool:
 		return false
 	_attack_cd = ATTACK_COOLDOWN
 	_attack_anim = ATTACK_ANIM_TIME
+	if _anim_player != null:
+		_play_anim("attack")
 	attacked.emit()
 	return true
 
@@ -164,51 +170,78 @@ func update(dt: float, move_world: Vector3, sprint: bool, jump: bool, resources:
 	rotation.y = yaw
 
 	# Limb swing: legs alternate, arms counter-swing, right arm attacks.
-	var s := sin(_walk_phase)
-	var swing := 0.7 if moving else 0.0
-	var attack := 0.0
-	if _attack_anim > 0.0:
-		attack = sin(_attack_anim / ATTACK_ANIM_TIME * PI) * -1.7
-	_leg_l.rotation.x = s * swing
-	_leg_r.rotation.x = -s * swing
-	_arm_l.rotation.x = -s * swing * 0.8
-	_arm_r.rotation.x = s * swing * 0.8 + attack
+	if _anim_player != null:
+		_drive_animation(moving, sprinting)
+	else:
+		var s := sin(_walk_phase)
+		var swing := 0.7 if moving else 0.0
+		var attack := 0.0
+		if _attack_anim > 0.0:
+			attack = sin(_attack_anim / ATTACK_ANIM_TIME * PI) * -1.7
+		_leg_l.rotation.x = s * swing
+		_leg_r.rotation.x = -s * swing
+		_arm_l.rotation.x = -s * swing * 0.8
+		_arm_r.rotation.x = s * swing * 0.8 + attack
 
-	# Knee/elbow bends follow the walk amplitude (zero when idle). The bend
-	# peaks on the back swing so the limb folds naturally.
-	var bend := 0.55 * swing
-	if _knee_l != null:
-		_knee_l.rotation.x = maxf(-s, 0.0) * bend
-	if _knee_r != null:
-		_knee_r.rotation.x = maxf(s, 0.0) * bend
-	if _elbow_l != null:
-		_elbow_l.rotation.x = maxf(s, 0.0) * bend * 0.7
-	if _elbow_r != null:
-		_elbow_r.rotation.x = maxf(-s, 0.0) * bend * 0.7
+		# Knee/elbow bends follow the walk amplitude (zero when idle). The bend
+		# peaks on the back swing so the limb folds naturally.
+		var bend := 0.55 * swing
+		if _knee_l != null:
+			_knee_l.rotation.x = maxf(-s, 0.0) * bend
+		if _knee_r != null:
+			_knee_r.rotation.x = maxf(s, 0.0) * bend
+		if _elbow_l != null:
+			_elbow_l.rotation.x = maxf(s, 0.0) * bend * 0.7
+		if _elbow_r != null:
+			_elbow_r.rotation.x = maxf(-s, 0.0) * bend * 0.7
 
-	# Idle breathing: a slow torso lift/expand when standing still.
-	if _torso != null:
-		if moving:
-			_idle_phase = 0.0
-			_torso.position.y = _torso_rest_y
-			_torso.scale = _torso_rest_scale
-		else:
-			_idle_phase += dt
-			var breath := sin(_idle_phase * 2.2) * 0.012
-			_torso.position.y = _torso_rest_y + breath
-			_torso.scale = Vector3(_torso_rest_scale.x, _torso_rest_scale.y + breath * 0.25, _torso_rest_scale.z)
+		# Idle breathing: a slow torso lift/expand when standing still.
+		if _torso != null:
+			if moving:
+				_idle_phase = 0.0
+				_torso.position.y = _torso_rest_y
+				_torso.scale = _torso_rest_scale
+			else:
+				_idle_phase += dt
+				var breath := sin(_idle_phase * 2.2) * 0.012
+				_torso.position.y = _torso_rest_y + breath
+				_torso.scale = Vector3(_torso_rest_scale.x, _torso_rest_scale.y + breath * 0.25, _torso_rest_scale.z)
 	_animate_head(moving)
 	return speed
+
+
+## Picks the rigged clip for the current state: attack swing first, then
+## air, run/walk while moving, idle otherwise.
+func _drive_animation(moving: bool, sprinting: bool) -> void:
+	var want := "idle"
+	if _attack_anim > 0.0:
+		want = "attack"
+	elif not grounded:
+		want = "jump"
+	elif moving:
+		want = "run" if sprinting else "walk"
+	_play_anim(want)
+
+
+## Plays `clip` on the rigged avatar when it differs from the current one.
+func _play_anim(clip: String) -> void:
+	if _anim_player == null or _anim_state == clip:
+		return
+	if not _anim_player.has_animation(clip):
+		return
+	_anim_state = clip
+	_anim_player.play(clip)
 
 
 ## Builds the avatar through the Models factory (GLB when present, jointed
 ## primitives otherwise) and keeps the animatable joint references.
 func _build_avatar() -> void:
 	var joints := Models.player(self)
-	_leg_l = joints["leg_l"] as Node3D
-	_leg_r = joints["leg_r"] as Node3D
-	_arm_l = joints["arm_l"] as Node3D
-	_arm_r = joints["arm_r"] as Node3D
+	_anim_player = joints.get("animation_player") as AnimationPlayer
+	_leg_l = joints.get("leg_l") as Node3D
+	_leg_r = joints.get("leg_r") as Node3D
+	_arm_l = joints.get("arm_l") as Node3D
+	_arm_r = joints.get("arm_r") as Node3D
 	_knee_l = joints.get("knee_l") as Node3D
 	_knee_r = joints.get("knee_r") as Node3D
 	_elbow_l = joints.get("elbow_l") as Node3D

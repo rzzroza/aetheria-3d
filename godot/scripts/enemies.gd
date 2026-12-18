@@ -78,6 +78,9 @@ class Enemy:
 ## Live shades, and the countdown to the next night spawn.
 var enemies: Array = []
 var spawn_timer := 0.0
+## Opt into animated character-kit enemy visuals. Game turns this on; bare
+## managers (tests, tools) keep the primitive silhouettes.
+var rigged_visuals := false
 
 
 ## True when `target` lies within `range_m` and inside the frontal cone
@@ -396,7 +399,7 @@ func _spawn_enemy(pos: Vector3, kind: int, elite: bool, day: int, rng: GameRng,
 
 	var body_mat := StandardMaterial3D.new()
 	body_mat.albedo_color = body_color
-	var node := Models.enemy(_model_kind(kind), body_mat, eye_color)
+	var node := Models.enemy(_model_kind(kind), body_mat, eye_color, rigged_visuals)
 	node.name = kind_name(kind)
 	node.position = pos
 	node.scale = Vector3.ONE * float(st["scale"]) * (1.35 if elite else 1.0)
