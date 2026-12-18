@@ -69,6 +69,41 @@ Cut in this order (largest/lowest-player-impact first), re-measure after each st
 8. **UI/VFX:** atlas/halve particle sprite sizes.
 9. **Last resort:** cut content (fewer unique material families / props) — only after compression/dedup exhausted.
 
+## Importing from the vault
+
+Tool: `tools/import_vault.py` — copies a selected texture set (by name) or a category
+from `.vault/textures/...` into `godot/assets/textures/hd/`.
+
+Command example (dry-run, preview only):
+
+```sh
+python3 tools/import_vault.py \
+    --set bark_brown_01 \
+    --maps diff,nor_gl,rough \
+    --res 1k \
+    --dry-run
+```
+
+Command example (real import, copies files):
+
+```sh
+python3 tools/import_vault.py \
+    --set bark_brown_01 \
+    --maps diff,nor_gl,rough \
+    --res 1k
+```
+
+Per-batch cap: `--max-mb 200` (default). No single import batch may exceed 200 MB
+of source textures. This keeps individual updates small and avoids inflating the
+git repository; large binaries are pulled on demand from the vault, never committed.
+
+Why the vault itself is not committed: the `.vault` directory holds 5.1 GiB of CC0
+Poly Haven PBR textures (183 sets). Committing raw 4k source files would bloat the
+repository and make clones impractical. The vault is gitignored; only the imported,
+compressed, Godot-ready textures in `godot/assets/textures/hd/` are tracked.
+Import tooling reads `.vault/MANIFEST.tsv` to know which files to copy and ensures
+the per-batch size limit is respected.
+
 ## Verification
 
 ```sh
