@@ -112,6 +112,15 @@ memainkan seluruh loop survival-crafting secara otomatis. APK dihasilkan CI
 (`.github/workflows/android.yml`, artifact `apk`). Cara menjalankan, test, dan export
 Android/iOS ada di `godot/docs/EXPORT.md`.
 
+### Sistem Witcher-style (Godot)
+
+- **Signs** - Igni (kerucut api), Aard (dorong), Quen (perisai), Yrden (medan pelambat), Axii (stun), dengan cooldown dan biaya stamina.
+- **Kontrak monster** - papan kontrak berputar, satu kontrak aktif, progres per jenis monster, hadiah XP + item.
+- **Companion** - Eleri, sorceress: meter affinity, perintah ikut/menunggu, heal/frost/ward, hadiah, dan romance yang hanya terbuka lewat konfesi pemain.
+- **Upgrade gear** - pohon senjata dan armor bertingkat yang memakai material.
+- **Guard desa** - netral sampai diprovokasi, lalu mengejar dan menyerang.
+- Bot (`bot.gd`) memainkan semuanya otomatis: memilih sign, menerima kontrak, dan membeli upgrade.
+
 ## Aset & vault
 
 - Aset yang dikirim: `godot/assets/` ±118 MB (359 file) - model glTF, tekstur
