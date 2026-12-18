@@ -1,7 +1,7 @@
 # Aetheria 3D
 
 Game survival-crafting 3D offline berbasis Rust + [Fyrox](https://fyrox.rs) 1.0.
-Ini adalah versi 3D dari Aetheria (game web 2D ada di `../web/`).
+Ini adalah versi 3D dari Aetheria.
 
 Versi desktop Rust memakai aset prosedural dari primitif (tanpa file
 gambar/model eksternal). Versi Godot (`godot/`) menyimpan aset HD CC0 dari
@@ -11,7 +11,6 @@ Poly Haven di `godot/assets/`, dengan fallback prosedural - lihat
 ## Build & Jalankan
 
 ```bash
-cd game3d
 cargo run --release
 ```
 
@@ -68,6 +67,9 @@ game3d/
 │   ├── player.rs      # Gerak kamera-relatif, kamera orbit, avatar primitif, stats, attack
 │   ├── inventory.rs   # ItemId, Inventory, resep crafting, hotbar order
 │   ├── enemies.rs     # Spawner malam, AI kejar-serang, cone attack
+│   ├── fx.rs          # Efek visual: partikel, screen shake, hit-stop, flash
+│   ├── sound.rs       # Efek suara prosedural
+│   ├── progression.rs # XP, level, dan quest
 │   ├── ui.rs          # HUD (bar, prompt, hotbar, panel crafting) dengan widget Fyrox
 │   └── save.rs        # Serialisasi JSON save/load
 └── Cargo.toml         # Standalone workspace (tidak mengganggu workspace root)
@@ -89,7 +91,7 @@ AETHERIA_SMOKE=1 xvfb-run -a cargo run       # jalan 6 detik lalu keluar
 ## Keterbatasan (MVP)
 
 - Belum ada model/animasi karakter 3D profesional (masih primitif).
-- Musuh hanya satu tipe (Shade) dengan AI kejar-serang sederhana.
+- AI musuh masih sederhana: kejar-serang langsung tanpa pathfinding.
 - Tidak ada crafting grid, chest, atau multiplayer.
 - Terrain tanpa air; dunia berbatas kotak 160×160 m.
 
@@ -105,11 +107,11 @@ Android/iOS ada di `godot/docs/EXPORT.md`.
 - Aset yang dikirim: `godot/assets/` ±118 MB (359 file) - model glTF, tekstur
   1k JPG, audio OGG/WAV, dan HDRI 1k, semuanya CC0. Kredit lengkap:
   `godot/assets/CREDITS.md`.
-- Vault lokal: `game3d/.vault/` 5,40 GB (547 file, di-ignore git, tidak pernah
+- Vault lokal: `game3d/.vault/` 5,40 GB (548 file, di-ignore git, tidak pernah
   dikirim) berisi 183 set tekstur 4k Poly Haven. Isi/refill/cara wiring:
   [docs/vault.md](docs/vault.md).
-- APK terakhir yang di-build 28,4 MB; angka itu sebelum asset pass terakhir dan
-  wajib diukur ulang dari artifact CI setelah push.
+- APK lokal terakhir 27,1 MB (`build-final/aetheria3d.apk`, di-ignore git);
+  ukur ulang dari artifact CI setelah push.
 
 ## Target fps & preset kualitas
 

@@ -1,4 +1,6 @@
 /target
+/build-final
+/.superpowers/
 save.json
 
 # Godot
