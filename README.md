@@ -126,3 +126,7 @@ Menu pengaturan punya tiga preset kualitas, masing-masing memasang plafon fps
 
 Detail, cara mengukur di device, dan checklist profiling: `godot/docs/PROFILING.md`.
 
+## Lisensi
+
+[MIT](LICENSE) © 2026 rzzroza. Aset CC0 dari Poly Haven tetap CC0.
+
