@@ -2,6 +2,7 @@
 
 use fyrox::{
     core::pool::Handle,
+    graph::BaseSceneGraph,
     scene::{
         base::BaseBuilder,
         graph::Graph,
@@ -159,9 +160,12 @@ impl SoundBank {
             Sfx::LevelUp => self.levelup,
             Sfx::Craft => self.craft,
         };
-        if let Some(sound) = graph[handle].cast_mut::<Sound>() {
-            sound.set_playback_time(0.0);
-            sound.play();
+        // Node may have been removed (e.g. one-shot finished or scene reload) - never index blindly.
+        if let Ok(node) = graph.try_get_mut(handle) {
+            if let Some(sound) = node.cast_mut::<Sound>() {
+                sound.set_playback_time(0.0);
+                sound.play();
+            }
         }
     }
 }
