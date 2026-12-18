@@ -50,6 +50,12 @@ class QuestLog:
 	var quests: Array
 	## Index of the active quest (== quests.size() once the chain is done).
 	var index := 0
+	## The four-stage main quest chain ("Jejak Bayangan"), in order. Stages
+	## share the quest shape but pay no reward: they drive the story line the
+	## tracker shows. They advance on the same events as the side chain.
+	var main_quests: Array
+	## Index of the active main stage (== main_quests.size() once done).
+	var main_index := 0
 
 	func _init() -> void:
 		quests = [
@@ -59,10 +65,17 @@ class QuestLog:
 			_make_quest("Titik Aman", QuestGoalType.CRAFT, Inventory.ItemId.CAMPFIRE, 1, 50.0, Inventory.ItemId.STONE, 5),
 			_make_quest("Melewati Malam", QuestGoalType.SURVIVE_NIGHT, -1, 2, 100.0, Inventory.ItemId.POTION, 2),
 		]
+		main_quests = [
+			_make_quest("Jejak Pertama", QuestGoalType.GATHER, Inventory.ItemId.WOOD, 5),
+			_make_quest("Darah Bayangan", QuestGoalType.KILL, -1, 3),
+			_make_quest("Titik Aman", QuestGoalType.CRAFT, Inventory.ItemId.CAMPFIRE, 1),
+			_make_quest("Malam Terakhir", QuestGoalType.SURVIVE_NIGHT, -1, 1),
+		]
 
 	## One quest entry: -1 `item` means the goal has no item (kill, night).
+	## Main-chain stages omit the rewards (they default to none).
 	func _make_quest(title: String, goal_type: int, item: int, needed: int,
-			reward_xp: float, reward_item: int, reward_count: int) -> Dictionary:
+			reward_xp: float = 0.0, reward_item: int = -1, reward_count: int = 0) -> Dictionary:
 		return {
 			"title": title,
 			"goal_type": goal_type,
@@ -87,28 +100,13 @@ class QuestLog:
 	## (so a target of 2 completes only after the second night - the Rust
 	## bug passed the day number instead), and ignored for the others.
 	func on_event(type: int, item: int, n: int) -> Dictionary:
+		# The main chain runs beside the side chain and pays no reward, so it
+		# never changes this return value.
+		_advance_main_chain(type, item, n)
 		if index >= quests.size():
 			return {}
 		var quest: Dictionary = quests[index]
-		var matched := false
-		match quest["goal_type"]:
-			QuestGoalType.GATHER:
-				if type == QuestEventType.GATHERED and item == quest["item"]:
-					quest["progress"] += n
-					matched = true
-			QuestGoalType.CRAFT:
-				if type == QuestEventType.CRAFTED and item == quest["item"]:
-					quest["progress"] = 1
-					matched = true
-			QuestGoalType.KILL:
-				if type == QuestEventType.KILLED:
-					quest["progress"] += 1
-					matched = true
-			QuestGoalType.SURVIVE_NIGHT:
-				if type == QuestEventType.NIGHT_SURVIVED and n >= quest["needed"]:
-					quest["progress"] = quest["needed"]
-					matched = true
-		if not matched or quest["progress"] < quest["needed"]:
+		if not _apply_event(quest, type, item, n) or quest["progress"] < quest["needed"]:
 			return {}
 		var reward := {
 			"xp": quest["reward_xp"],
@@ -118,14 +116,58 @@ class QuestLog:
 		index += 1
 		return reward
 
-	## Quest tracker line for the HUD (no emoji: the Android font has none).
+	## Applies one event to `quest`; true when it matched the quest's goal.
+	func _apply_event(quest: Dictionary, type: int, item: int, n: int) -> bool:
+		match quest["goal_type"]:
+			QuestGoalType.GATHER:
+				if type == QuestEventType.GATHERED and item == quest["item"]:
+					quest["progress"] += n
+					return true
+			QuestGoalType.CRAFT:
+				if type == QuestEventType.CRAFTED and item == quest["item"]:
+					quest["progress"] = 1
+					return true
+			QuestGoalType.KILL:
+				if type == QuestEventType.KILLED:
+					quest["progress"] += 1
+					return true
+			QuestGoalType.SURVIVE_NIGHT:
+				if type == QuestEventType.NIGHT_SURVIVED and n >= quest["needed"]:
+					quest["progress"] = quest["needed"]
+					return true
+		return false
+
+	## Advances the main chain when the event fulfills its current stage.
+	func _advance_main_chain(type: int, item: int, n: int) -> void:
+		if main_index >= main_quests.size():
+			return
+		var stage: Dictionary = main_quests[main_index]
+		if _apply_event(stage, type, item, n) and stage["progress"] >= stage["needed"]:
+			main_index += 1
+
+	## Tracker line for the HUD (no emoji: the Android font has none). The
+	## active main-chain stage follows the side quest on the same line.
 	func tracker_text() -> String:
 		var quest := current()
-		if quest.is_empty():
-			return "Semua quest selesai!"
-		return "%s: %s (%d/%d)" % [
-			quest["title"], _describe(quest),
-			mini(quest["progress"], quest["needed"]), quest["needed"],
+		var text := "Semua quest selesai!"
+		if not quest.is_empty():
+			text = "%s: %s (%d/%d)" % [
+				quest["title"], _describe(quest),
+				mini(quest["progress"], quest["needed"]), quest["needed"],
+			]
+		var stage := main_tracker_text()
+		if stage.is_empty():
+			return text
+		return "%s | %s" % [text, stage]
+
+	## The current main-chain stage as one line, "" once the chain is done.
+	func main_tracker_text() -> String:
+		if main_index >= main_quests.size():
+			return ""
+		var stage: Dictionary = main_quests[main_index]
+		return "Jejak Bayangan (%d/%d): %s: %s (%d/%d)" % [
+			main_index + 1, main_quests.size(), stage["title"], _describe(stage),
+			mini(stage["progress"], stage["needed"]), stage["needed"],
 		]
 
 	## Goal line of `quest`, e.g. "Kumpulkan 8 Kayu".

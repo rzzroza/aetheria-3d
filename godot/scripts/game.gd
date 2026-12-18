@@ -295,6 +295,13 @@ func nearest_resource_index(max_dist: float) -> int:
 
 
 ## Serializes the persistent part of the game to `save_path`.
+## Progress of the active main-chain stage, 0 once the chain is done.
+func _main_quest_progress() -> int:
+	if quests.main_index >= quests.main_quests.size():
+		return 0
+	return int(quests.main_quests[quests.main_index]["progress"])
+
+
 func save_game() -> void:
 	if player == null:
 		return
@@ -319,6 +326,8 @@ func save_game() -> void:
 		"xp": level.xp,
 		"quest_index": quests.index,
 		"quest_progress": int(quests.current().get("progress", 0)),
+		"main_quest_index": quests.main_index,
+		"main_quest_progress": _main_quest_progress(),
 		"buildings": building_list,
 		"companion": companion.to_save(),
 		"contracts": contracts.to_save(),
@@ -357,6 +366,12 @@ func apply_save(data: Dictionary) -> void:
 	if not quest.is_empty():
 		quest["progress"] = clampi(
 			int(data.get("quest_progress", 0)), 0, int(quest["needed"]))
+	quests.main_index = clampi(int(data.get("main_quest_index", 0)),
+			0, quests.main_quests.size())
+	if quests.main_index < quests.main_quests.size():
+		var stage: Dictionary = quests.main_quests[quests.main_index]
+		stage["progress"] = clampi(int(data.get("main_quest_progress", 0)),
+				0, int(stage["needed"]))
 	for b in data.get("buildings", []):
 		var building: Dictionary = b
 		var pos: Vector3 = building["pos"]

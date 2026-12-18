@@ -7,8 +7,8 @@ extends RefCounted
 ##   version, player_pos, hp, hunger, inventory, day, time, level, xp,
 ##   quest_index, buildings [{kind, pos, yaw}]
 ## plus the port's optional fields (stamina, max_hp, bonus_damage,
-## quest_progress). Old saves without them still load: missing fields get
-## defaults and unknown fields are ignored.
+## quest_progress, main_quest_index, main_quest_progress). Old saves without
+## them still load: missing fields get defaults and unknown fields are ignored.
 ##
 ## In memory the dictionary uses Godot types: Vector3 positions, ItemId
 ## ints for items (`inventory: [[ItemId, count], ...]`, `buildings:
@@ -73,6 +73,8 @@ static func _from_save(raw: Dictionary) -> Dictionary:
 		"max_hp": _number(raw.get("max_hp"), Player.Stats.MAX_HP),
 		"bonus_damage": _number(raw.get("bonus_damage"), 0.0),
 		"quest_progress": maxi(_whole(raw.get("quest_progress"), 0), 0),
+		"main_quest_index": maxi(_whole(raw.get("main_quest_index"), 0), 0),
+		"main_quest_progress": maxi(_whole(raw.get("main_quest_progress"), 0), 0),
 	}
 	# Optional sections owned by their subsystems: old saves omit them.
 	for key in ["companion", "contracts", "upgrades", "guards"]:
@@ -112,6 +114,8 @@ static func _to_save(data: Dictionary) -> Dictionary:
 		"max_hp": d["max_hp"],
 		"bonus_damage": d["bonus_damage"],
 		"quest_progress": d["quest_progress"],
+		"main_quest_index": d["main_quest_index"],
+		"main_quest_progress": d["main_quest_progress"],
 		"companion": d.get("companion", {}),
 		"contracts": d.get("contracts", {}),
 		"upgrades": d.get("upgrades", {}),

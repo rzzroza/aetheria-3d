@@ -158,6 +158,106 @@ static var TREES: Dictionary = {
 			},
 		},
 	},
+	"village_witch": {
+		"nodes": {
+			"start": {
+				"speaker": "Nyai Sukma",
+				"text": "Ramuan penyembuh, atau kabar buruk? Jejak bayangan masih hangat di desa ini.",
+				"choices": [
+					{"text": "Apa yang kau tahu tentang Jejak Bayangan?", "next": "hint"},
+					{"text": "Aku butuh ramuan penyembuh.", "next": "potion"},
+					{"text": "Sampai jumpa.", "next": "farewell"},
+				],
+			},
+			"hint": {
+				"speaker": "Nyai Sukma",
+				"text": "Jejak itu tidak lurus: kumpulkan bekal, tebas bayangan, bangun titik aman. Malamlah yang menguji semuanya.",
+				"choices": [
+					{"text": "Katakan lebih jelas.", "next": "hint_more"},
+					{"text": "Cukup, terima kasih.", "next": "farewell"},
+				],
+			},
+			"hint_more": {
+				"speaker": "Nyai Sukma",
+				"text": "Tahap berikutnya selalu yang paling dekat: lihat tugas aktif di buku catatanmu, jangan mengejar yang jauh.",
+				"choices": [
+					{"text": "Kau melihat sesuatu di mataku?", "next": "hint_deep", "requires": {"affinity": 20.0}},
+					{"text": "Aku akan mengikuti jejaknya.", "next": "farewell"},
+				],
+			},
+			"hint_deep": {
+				"speaker": "Nyai Sukma",
+				"text": "Matamu sayu: darah bayangan menempel. Empat langkah sampai akhir, dan langkah terakhir selalu diambil dalam gelap.",
+				"effect": "give_affinity:2",
+			},
+			"potion": {
+				"speaker": "Nyai Sukma",
+				"text": "Ambil ini. Jangan minum saat perut kosong, kecuali kau ingin bertemu leluhurku.",
+				"effect": "give_affinity:1",
+			},
+			"farewell": {
+				"speaker": "Nyai Sukma",
+				"text": "Pergilah. Kalau lukamu membiru, aku masih di sini.",
+				"effect": "end",
+			},
+		},
+	},
+	"guard_captain": {
+		"nodes": {
+			"start": {
+				"speaker": "Kapten Wira",
+				"text": "Gerbang desa bukan tempat bersantai. Ada urusan, pemburu?",
+				"choices": [
+					{"text": "Aku membawa kontrak.", "next": "contract",
+						"requires": func(ctx: Dictionary) -> bool: return not str(ctx.get("active_contract", "")).is_empty()},
+					{"text": "Ada kabar dari hutan?", "next": "rumors"},
+					{"text": "Aku hanya lewat.", "next": "dismissed"},
+				],
+			},
+			"contract": {
+				"speaker": "Kapten Wira",
+				"text": "Kontrak? Tunjukkan. Jembatan Keling masih punya bayangan yang lapar.",
+				"choices": [
+					{"text": "Bayangan di Jembatan Keling.", "next": "contract_keling", "requires": {"active_contract": "bayangan_keling"}},
+					{"text": "Jipang di ladang basah.", "next": "contract_jipang", "requires": {"active_contract": "jipang_ladang"}},
+					{"text": "Bukan salah satu itu.", "next": "contract_other"},
+				],
+			},
+			"contract_keling": {
+				"speaker": "Kapten Wira",
+				"text": "Gregor mengirimmu ke jembatan? Bagus. Lima bayangan, dan jangan pulang dengan tangan kosong.",
+				"effect": "give_affinity:2",
+			},
+			"contract_jipang": {
+				"speaker": "Kapten Wira",
+				"text": "Jipang cepat. Jangan kejar; biarkan ia menabrak dinding.",
+				"effect": "give_affinity:2",
+			},
+			"contract_other": {
+				"speaker": "Kapten Wira",
+				"text": "Kalau bukan dari papan kontrak desa, urus sendiri dengan Gregor.",
+				"effect": "end",
+			},
+			"rumors": {
+				"speaker": "Kapten Wira",
+				"text": "Penjaga bilang bayangan bergerak seperti punya tujuan. Jejak Bayangan, kata dukun. Aku tidak percaya dongeng, tapi aku juga tidak keluar malam-malam.",
+				"choices": [
+					{"text": "Apa itu Jejak Bayangan?", "next": "rumor_deep", "requires": {"affinity": 10.0}},
+					{"text": "Terima kasih.", "next": "dismissed"},
+				],
+			},
+			"rumor_deep": {
+				"speaker": "Kapten Wira",
+				"text": "Empat tahap, kata Sukma. Bekal, darah, api, dan malam. Selesaikan satu per satu, jangan melompat.",
+				"effect": "give_affinity:1",
+			},
+			"dismissed": {
+				"speaker": "Kapten Wira",
+				"text": "Hati-hati di luar gerbang.",
+				"effect": "end",
+			},
+		},
+	},
 }
 
 ## Context for requires conditions: {"affinity": float, "active_contract": String}.

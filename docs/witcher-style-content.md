@@ -149,4 +149,45 @@
 
 ---
 
+## 5. Rantai Quest Utama — "Jejak Bayangan" (4 tahap)
+
+Berjalan berdampingan dengan rantai quest sampingan; tampil di tracker HUD
+sebagai `Jejak Bayangan (n/4): ...`.
+
+| Tahap | Judul | Syarat |
+| --- | --- | --- |
+| 1 | Jejak Pertama | Kumpulkan 5 Kayu |
+| 2 | Darah Bayangan | Kalahkan 3 bayangan |
+| 3 | Titik Aman | Buat 1 Campfire |
+| 4 | Malam Terakhir | Bertahan sampai malam pertama |
+
+Catatan: main chain tidak memberi hadiah XP/item, hanya menggerakkan cerita.
+Progresnya belum ikut tersimpan (save hanya menyimpan rantai sampingan).
+
+---
+
+## 6. Pohon Dialog Baru
+
+### A. Dukun Desa — Nyai Sukma (`village_witch`)
+> **Nyai Sukma:** "Ramuan penyembuh, atau kabar buruk? Jejak bayangan masih hangat di desa ini."
+>
+> Pilihan: tanya Jejak Bayangan (petunjuk tahap berikutnya), minta ramuan
+> (+1 affinity), atau pamit.
+>
+> **Gerbang affinity 20:** "Kau melihat sesuatu di mataku?" membuka petunjuk
+> dalam (+2 affinity).
+
+### B. Kapten Penjaga — Kapten Wira (`guard_captain`)
+> **Kapten Wira:** "Gerbang desa bukan tempat bersantai. Ada urusan, pemburu?"
+>
+> Pilihan "Aku membawa kontrak" hanya muncul bila ada kontrak aktif
+> (kondisi Callable). Detail kontrak `bayangan_keling` / `jipang_ladang`
+> masing-masing bergerbang `active_contract` dan memberi +2 affinity; kontrak
+> lain jatuh ke jawaban netral.
+>
+> **Gerbang affinity 10:** "Apa itu Jejak Bayangan?" di cabang kabar hutan
+> membuka cerita empat tahap (+1 affinity).
+
+---
+
 *End of file.*

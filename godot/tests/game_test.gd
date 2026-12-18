@@ -527,3 +527,17 @@ func test_dialogue_affinity_choice_needs_affinity_and_grants_it() -> void:
 	game.dialogue_choose(0)  # "Ceritakan lebih lanjut." -> give_affinity:2
 	check(absf(game.companion.affinity - 32.0) < 0.001,
 			"the story choice pays its affinity once")
+
+
+func test_main_quest_progress_survives_a_save_round_trip() -> void:
+	var game := _make()
+	game.quests.on_event(Progression.QuestLog.QuestEventType.GATHERED, Inventory.ItemId.WOOD, 5)
+	game.quests.on_event(Progression.QuestLog.QuestEventType.KILLED, -1, 2)
+	var stage := game.quests.main_index
+	var progress: int = game.quests.main_quests[stage]["progress"]
+	game.save_game()
+	var restored := _make()
+	restored.apply_save(SaveSystem.load_data(TEST_PATH))
+	check_eq(restored.quests.main_index, stage, "the main stage index is restored")
+	check_eq(restored.quests.main_quests[stage]["progress"], progress,
+			"and its partial progress")
