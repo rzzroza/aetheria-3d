@@ -490,3 +490,52 @@ func test_safe_area_moves_hud_craft_and_hotbar() -> void:
 	check_eq(ui.hud.panel.position, Vector2(16.0, 16.0),
 			"zero insets restore the base margins")
 	_free_ui(parent)
+
+
+# ---------------------------------------------------------------------------
+# Task 36: quest toast and minimap
+# ---------------------------------------------------------------------------
+
+
+func test_toast_shows_then_expires() -> void:
+	var parent := Control.new()
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var toast = ui.hud.get("toast")
+	check(toast != null, "the HUD has a quest/level toast banner")
+	if toast == null:
+		_free_ui(parent)
+		return
+	check(not toast.visible, "the toast is hidden by default")
+	ui.show_toast("Quest selesai: Langkah Pertama")
+	check(toast.visible, "show_toast shows it")
+	check_eq(toast.text, "Quest selesai: Langkah Pertama", "the toast carries its text")
+	ui.hud._process(0.1)
+	check(toast.visible, "the toast stays for a moment")
+	ui.hud._process(10.0)
+	check(not toast.visible, "the toast hides itself after its time")
+	_free_ui(parent)
+
+
+func test_minimap_is_built_and_toggleable() -> void:
+	var parent := Control.new()
+	parent.size = Vector2(1280, 720)
+	var ui := _make_ui(parent)
+	check(ui != null, "ui.gd must exist and expose a static build(parent)")
+	if ui == null:
+		_free_ui(parent)
+		return
+	var map = ui.get("minimap")
+	check(map != null, "GameUI exposes the minimap")
+	if map != null:
+		check(map.get_script() == load("res://scripts/minimap.gd"),
+			"the corner widget is the Minimap class")
+		check(map.visible, "the minimap is visible by default")
+		map.toggle()
+		check(not map.visible, "the minimap can be hidden")
+		map.toggle()
+		check(map.visible, "and shown again")
+	_free_ui(parent)

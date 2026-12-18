@@ -74,6 +74,10 @@ func test_hud_blocks_do_not_overlap() -> void:
 			"hotbar": _rect(ui.hotbar, screen),
 			"craft panel": Rect2(ui.craft_panel.position, ui.craft_panel.size),
 		}
+		var minimap = ui.get("minimap")
+		check(minimap != null, "the UI has a minimap (ui.gd must build it)")
+		if minimap != null:
+			blocks["minimap"] = _rect(minimap, screen)
 		for name in blocks:
 			check(screen_rect.encloses(blocks[name]),
 				"%s stays on screen at %s" % [name, screen])
@@ -191,6 +195,11 @@ func test_safe_area_keeps_every_block_on_screen() -> void:
 		var hotbar_top: float = screen.y - GameUI.HOTBAR_BOTTOM_MARGIN - float(insets.w)
 		check(craft_panel.position.y >= insets.y, "craft panel clears the top inset")
 		check(craft_panel.end.y <= hotbar_top, "craft panel ends above the safe-area hotbar")
+		var minimap = ui.get("minimap")
+		if minimap != null:
+			var map_rect := _rect(minimap, screen)
+			check(map_rect.end.x <= screen.x - insets.z + 0.01, "minimap clears the right inset")
+			check(map_rect.end.y <= screen.y - insets.w + 0.01, "minimap clears the bottom inset")
 		parent.free()
 
 
@@ -210,7 +219,7 @@ func test_meta_buttons_are_touch_sized_and_clear_of_the_craft_button() -> void:
 		var main = main_script.new()
 		main.ui = ui
 		main._build_meta_bar()
-		check_eq(main.meta_bar.get_child_count(), 3, "three meta controls")
+		check_eq(main.meta_bar.get_child_count(), 4, "four meta controls")
 		for button in main.meta_bar.get_children():
 			check(button is Button, "meta control is a Button")
 			if button is Button:

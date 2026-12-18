@@ -9,7 +9,7 @@ config/name="Aetheria 3D"
 config/version="0.1.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://icon_432.png"
 
 [display]
 

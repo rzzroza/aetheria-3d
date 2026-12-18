@@ -107,6 +107,9 @@ class Hud extends Control:
 
 	## Seconds left before the banner hides itself.
 	var _banner_left := 0.0
+	## Quest/level-up toast (Task 36), separate from the level-up banner.
+	var toast: Label
+	var _toast_left := 0.0
 
 	## Builds every HUD widget. The layout mirrors the Rust HUD: a top-left
 	## block with the four bars, the clock/level at its right and the
@@ -164,6 +167,9 @@ class Hud extends Control:
 		banner = _make_banner()
 		add_child(banner)
 
+		toast = _make_toast()
+		add_child(toast)
+
 	## Refreshes every dynamic HUD element from the current game state.
 	## `gather_progress` 0 (or less) hides the gather bar; above 0 it shows
 	## and clamps to 1.
@@ -186,6 +192,12 @@ class Hud extends Control:
 		banner.visible = true
 		_banner_left = GameUI.BANNER_SECONDS
 
+	## Shows a brief quest/level toast near the top of the screen.
+	func show_toast(text: String) -> void:
+		toast.text = text
+		toast.visible = true
+		_toast_left = GameUI.BANNER_SECONDS
+
 	## Moves the HUD block and the banner inside the device safe area
 	## (insets in UI pixels: x = left, y = top, z = right, w = bottom).
 	func set_safe_area(insets: Vector4i) -> void:
@@ -194,12 +206,16 @@ class Hud extends Control:
 		banner.offset_top = 80.0 + float(insets.y)
 		banner.offset_bottom = 120.0 + float(insets.y)
 
-	## Counts the banner down (called by the engine every frame).
+	## Counts the banner/toast down (called by the engine every frame).
 	func _process(delta: float) -> void:
 		if _banner_left > 0.0:
 			_banner_left -= delta
 			if _banner_left <= 0.0:
 				banner.visible = false
+		if _toast_left > 0.0:
+			_toast_left -= delta
+			if _toast_left <= 0.0:
+				toast.visible = false
 
 	static func _fraction(value: float, max_value: float) -> float:
 		if max_value <= 0.0:
@@ -277,6 +293,23 @@ class Hud extends Control:
 		label.add_theme_color_override("font_color", GameUI.COLOR_BANNER)
 		label.add_theme_color_override("font_outline_color", Color.BLACK)
 		label.add_theme_constant_override("outline_size", 6)
+		label.visible = false
+		return label
+
+	## Smaller toast under the banner for quest/level-up notices (Task 36).
+	func _make_toast() -> Label:
+		var label := Label.new()
+		label.name = "Toast"
+		label.anchor_right = 1.0
+		label.offset_top = 128.0
+		label.offset_bottom = 156.0
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.add_theme_font_size_override("font_size", GameUI.FONT_SIZE)
+		label.add_theme_color_override("font_color", GameUI.COLOR_TEXT)
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		label.add_theme_constant_override("outline_size", 4)
 		label.visible = false
 		return label
 
@@ -484,9 +517,13 @@ class Hotbar extends Control:
 		return label
 
 
+const MinimapScript = preload("res://scripts/minimap.gd")
+
 var hud: Hud
 var craft_panel: CraftPanel
 var hotbar: Hotbar
+## Bottom-right world minimap (Task 36).
+var minimap: Control
 ## Top-right "Craft" button that opens and closes the craft panel.
 var craft_button: Button
 
@@ -503,6 +540,8 @@ static func build(parent: Control) -> GameUI:
 	ui.add_child(ui.hud)
 	ui.hotbar = Hotbar.new()
 	ui.hotbar.build(ui)
+	ui.minimap = MinimapScript.new()
+	ui.minimap.build(ui)
 	ui.craft_panel = CraftPanel.new()
 	ui.craft_panel.build(ui)
 	ui.craft_button = Button.new()
@@ -527,6 +566,11 @@ func update_hud(stats: Player.Stats, level: Progression.Level, quest_text: Strin
 	hud.update_hud(stats, level, quest_text, clock_text, prompt, gather_progress)
 
 
+## Shows the top toast (quest/level notices).
+func show_toast(text: String) -> void:
+	hud.show_toast(text)
+
+
 ## Shows or hides the red damage vignette.
 func set_vignette(shown: bool) -> void:
 	hud.vignette.visible = shown
@@ -549,6 +593,7 @@ func set_safe_area(insets: Vector4i) -> void:
 	craft_button.offset_right = -16.0 - float(insets.z)
 	hotbar.offset_top = -(HOTBAR_BOTTOM_MARGIN + float(insets.w))
 	hotbar.offset_bottom = -(HOTBAR_BOTTOM_MARGIN + float(insets.w)) + SLOT_SIZE
+	minimap.set_safe_area(insets)
 	# Keep the open craft panel above the safe-area-shifted hotbar.
 	var available := DESIGN_HEIGHT - (CRAFT_PANEL_POS.y + float(insets.y)) \
 			- (HOTBAR_BOTTOM_MARGIN + float(insets.w)) - 8.0
