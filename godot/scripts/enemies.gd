@@ -2,12 +2,23 @@ class_name EnemyManager
 extends RefCounted
 ## Night enemies ("Shade" family): kinds, per-day stats, cone combat math,
 ## drops and the runtime spawner/AI, ported 1:1 from src/enemies.rs.
+## WRAITH and GHOUL are owner-requested additions on top of the Rust roster.
 
 ## Half-angle of the melee cone, in degrees.
 const ATTACK_HALF_ANGLE := 60.0
 
-## Which flavour of shade spawned.
-enum EnemyKind { SHADE, SWIFT, BRUTE }
+## Which flavour of shade spawned. Ids are referenced by contracts and save
+## files: append new kinds at the end, never reorder or remove one.
+enum EnemyKind { SHADE, SWIFT, BRUTE, WRAITH, GHOUL }
+
+## Display name per kind; kind_name() falls back to the shade for unknown ids.
+const KIND_NAMES := {
+	EnemyKind.SHADE: "Shade",
+	EnemyKind.SWIFT: "Swift",
+	EnemyKind.BRUTE: "Brute",
+	EnemyKind.WRAITH: "Wraith",
+	EnemyKind.GHOUL: "Ghoul",
+}
 
 # --- Runtime tuning (from the Rust original unless noted) ---
 ## Seconds between night spawns.
@@ -47,8 +58,10 @@ class Enemy:
 	## Material of the body sphere, tinted by the hit flash.
 	var body_mat: StandardMaterial3D
 	var attack_cd := 0.0
-	## Brute pounce recovery (werewolf-like charge).
+	## Brute pounce recovery (werewolf-like charge); also gates ghoul lunges.
 	var pounce_cd := 0.0
+	## Wraith blink recovery (phantom hop toward the player).
+	var blink_cd := 0.0
 	## Remaining seconds of the white hit flash.
 	var flash := 0.0
 	var bob := 0.0
@@ -108,6 +121,29 @@ static func kind_stats(kind: int, day: int) -> Dictionary:
 				"eye": Color8(255, 140, 50),
 				"xp": 22.0 + d * 4.0,
 			}
+		EnemyKind.WRAITH:
+			# Fast and frail phantom; `drain` is extra damage on a hit.
+			return {
+				"hp": 16.0 + d * 3.0,
+				"speed": 5.0 + d * 0.2,
+				"damage": 7.0 + d * 0.7,
+				"drain": 2.0 + d * 0.2,
+				"scale": 0.8,
+				"body": Color8(30, 60, 150),
+				"eye": Color8(120, 210, 255),
+				"xp": 14.0 + d * 2.0,
+			}
+		EnemyKind.GHOUL:
+			# Pack scavenger: hp and speed sit between the shade and the brute.
+			return {
+				"hp": 45.0 + d * 8.0,
+				"speed": 2.2 + d * 0.1,
+				"damage": 10.0 + d * 0.9,
+				"scale": 1.05,
+				"body": Color8(64, 72, 48),
+				"eye": Color8(170, 220, 90),
+				"xp": 16.0 + d * 3.0,
+			}
 		_:
 			return {
 				"hp": 30.0 + d * 6.0,
@@ -120,16 +156,28 @@ static func kind_stats(kind: int, day: int) -> Dictionary:
 			}
 
 
+## Display name of `kind`; unknown ids fall back to the shade name so an old
+## build reading a newer save never crashes the spawner.
+static func kind_name(kind: int) -> String:
+	return KIND_NAMES.get(kind, KIND_NAMES[EnemyKind.SHADE])
+
+
 ## Weighted pick of the shade flavour (Rust: EnemyKind::pick): brutes at
-## 25% and swifts at 35% from day 2 on, shades otherwise. Always consumes
-## one RNG roll, even on day 1, to keep the stream identical to the Rust
-## original.
+## 25% and swifts at 35% from day 2 on, then wraiths at 5% and ghouls at 10%,
+## shades otherwise. Always consumes one RNG roll, even on day 1, to keep the
+## stream identical to the Rust original; the brute/swift roll windows are
+## unchanged and the two new kinds only take from the old shade tail, so a
+## day-1 night is still all shades.
 static func pick_kind(rng: GameRng, day: int) -> int:
 	var roll := rng.unit()
 	if day >= 2 and roll < 0.25:
 		return EnemyKind.BRUTE
 	elif day >= 2 and roll < 0.6:
 		return EnemyKind.SWIFT
+	elif day >= 2 and roll < 0.65:
+		return EnemyKind.WRAITH
+	elif day >= 2 and roll < 0.75:
+		return EnemyKind.GHOUL
 	return EnemyKind.SHADE
 
 
@@ -180,6 +228,7 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 		enemy.bob += dt * 3.0
 		enemy.attack_cd = maxf(enemy.attack_cd - dt, 0.0)
 		enemy.pounce_cd = maxf(enemy.pounce_cd - dt, 0.0)
+		enemy.blink_cd = maxf(enemy.blink_cd - dt, 0.0)
 
 		# Hit flash decays and tints the body material toward white.
 		if enemy.flash > 0.0:
@@ -218,6 +267,19 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 				EnemyKind.SWIFT:
 					# Wraith: drifts sideways instead of beelining.
 					dir = (dir + Vector3(-dir.z, 0.0, dir.x) * sin(enemy.bob) * 0.7).normalized()
+				EnemyKind.WRAITH:
+					# Phantom: blinks a short hop toward the player from mid
+					# range, capped so it never lands past them.
+					if enemy.blink_cd <= 0.0 and dist > 6.0 and dist < 20.0:
+						var hop := minf(4.0, dist - ATTACK_RANGE - 0.1)
+						enemy.pos += Vector3(dx, 0.0, dz) / maxf(dist, 1e-4) * hop
+						enemy.blink_cd = 2.0
+				EnemyKind.GHOUL:
+					# Pack hunter: short lunges instead of a werewolf charge.
+					if enemy.pounce_cd <= 0.0 and dist < 6.0:
+						speed *= 1.8
+						if dist < 3.0:
+							enemy.pounce_cd = 3.5
 			enemy.pos.x += dir.x * speed * dt
 			enemy.pos.z += dir.z * speed * dt
 		elif enemy.attack_cd <= 0.0:
@@ -225,7 +287,7 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 			enemy.lunge = 0.18
 			var flat := Vector2(dx, dz).length()
 			enemy.lunge_dir = Vector3(dx / maxf(flat, 1e-4), 0.0, dz / maxf(flat, 1e-4))
-			on_hit_player.call(st["damage"])
+			on_hit_player.call(st["damage"] + float(st.get("drain", 0.0)))
 
 		var ground := World.terrain_height(enemy.pos.x, enemy.pos.z)
 		enemy.pos.y = ground + 0.75 + sin(enemy.bob) * 0.08
@@ -334,8 +396,8 @@ func _spawn_enemy(pos: Vector3, kind: int, elite: bool, day: int, rng: GameRng,
 
 	var body_mat := StandardMaterial3D.new()
 	body_mat.albedo_color = body_color
-	var node := Models.enemy(kind, body_mat, eye_color)
-	node.name = "Shade"
+	var node := Models.enemy(_model_kind(kind), body_mat, eye_color)
+	node.name = kind_name(kind)
 	node.position = pos
 	node.scale = Vector3.ONE * float(st["scale"]) * (1.35 if elite else 1.0)
 	parent.add_child(node)
@@ -350,6 +412,18 @@ func _spawn_enemy(pos: Vector3, kind: int, elite: bool, day: int, rng: GameRng,
 	enemy.body_mat = body_mat
 	enemy.bob = rng.range_f32(0.0, TAU)
 	return enemy
+
+
+## Models.enemy index for `kind`: the wraith reuses the shade silhouette and
+## the ghoul the brute one until they get dedicated models of their own.
+static func _model_kind(kind: int) -> int:
+	match kind:
+		EnemyKind.WRAITH:
+			return EnemyKind.SHADE
+		EnemyKind.GHOUL:
+			return EnemyKind.BRUTE
+		_:
+			return kind
 
 
 ## Removes the shade at `index` order-free like Rust's swap_remove and

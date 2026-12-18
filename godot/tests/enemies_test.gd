@@ -64,8 +64,63 @@ func test_kind_stats_match_the_rust_formulas() -> void:
 	check_eq(brute["eye"], Color8(255, 140, 50), "brute eye color")
 
 
+func test_new_kinds_match_their_formulas() -> void:
+	var shade := EnemyManager.kind_stats(EnemyManager.EnemyKind.SHADE, 1)
+	var swift := EnemyManager.kind_stats(EnemyManager.EnemyKind.SWIFT, 1)
+	var brute := EnemyManager.kind_stats(EnemyManager.EnemyKind.BRUTE, 1)
+	var wraith := EnemyManager.kind_stats(EnemyManager.EnemyKind.WRAITH, 1)
+	var ghoul := EnemyManager.kind_stats(EnemyManager.EnemyKind.GHOUL, 1)
+
+	# Wraith: fastest kind, frailer than a shade, cold blue, drains on hit.
+	check_almost(wraith["hp"], 19.0, 1e-4, "wraith hp 16+3d")
+	check_almost(wraith["speed"], 5.2, 1e-4, "wraith speed 5.0+0.2d")
+	check_almost(wraith["damage"], 7.7, 1e-4, "wraith damage 7+0.7d")
+	check_almost(wraith["drain"], 2.2, 1e-4, "wraith drain 2+0.2d")
+	check_almost(wraith["xp"], 16.0, 1e-4, "wraith xp 14+2d")
+	check(wraith["hp"] < shade["hp"], "wraith is frailer than a shade")
+	check(wraith["speed"] > swift["speed"], "wraith is faster than a swift")
+	var wraith_body: Color = wraith["body"]
+	var wraith_eye: Color = wraith["eye"]
+	check(wraith_body.b > wraith_body.r and wraith_body.b > wraith_body.g,
+		"wraith palette is cold blue")
+	check(wraith_eye.b > wraith_eye.r, "wraith eyes are blue")
+	check(float(shade.get("drain", 0.0)) == 0.0 and float(swift.get("drain", 0.0)) == 0.0
+		and float(brute.get("drain", 0.0)) == 0.0, "only the wraith drains")
+
+	# Ghoul: medium speed, green-grey, hp between the shade and the brute.
+	check_almost(ghoul["hp"], 53.0, 1e-4, "ghoul hp 45+8d")
+	check_almost(ghoul["speed"], 2.3, 1e-4, "ghoul speed 2.2+0.1d")
+	check_almost(ghoul["damage"], 10.9, 1e-4, "ghoul damage 10+0.9d")
+	check_almost(ghoul["xp"], 19.0, 1e-4, "ghoul xp 16+3d")
+	check(ghoul["speed"] > brute["speed"] and ghoul["speed"] < shade["speed"],
+		"ghoul speed sits between the brute and the shade")
+	var ghoul_body: Color = ghoul["body"]
+	check(ghoul_body.g >= ghoul_body.r and ghoul_body.g >= ghoul_body.b,
+		"ghoul palette is green-grey")
+
+
+func test_ghoul_hp_between_shade_and_brute() -> void:
+	for day in [1, 2, 3, 5, 8]:
+		var shade := EnemyManager.kind_stats(EnemyManager.EnemyKind.SHADE, day)
+		var ghoul := EnemyManager.kind_stats(EnemyManager.EnemyKind.GHOUL, day)
+		var brute := EnemyManager.kind_stats(EnemyManager.EnemyKind.BRUTE, day)
+		check(shade["hp"] < ghoul["hp"] and ghoul["hp"] < brute["hp"],
+			"day %d ghoul hp sits between shade and brute" % day)
+
+
+func test_kind_names_tolerate_new_and_unknown_kinds() -> void:
+	for kind in [EnemyManager.EnemyKind.SHADE, EnemyManager.EnemyKind.SWIFT,
+			EnemyManager.EnemyKind.BRUTE, EnemyManager.EnemyKind.WRAITH,
+			EnemyManager.EnemyKind.GHOUL]:
+		check(EnemyManager.KIND_NAMES.has(kind), "kind %d has a display name" % kind)
+	check_eq(EnemyManager.kind_name(EnemyManager.EnemyKind.WRAITH), "Wraith", "wraith name")
+	check_eq(EnemyManager.kind_name(EnemyManager.EnemyKind.GHOUL), "Ghoul", "ghoul name")
+	check_eq(EnemyManager.kind_name(999), "Shade", "unknown kinds fall back to the shade name")
+
+
 func test_stats_grow_with_day() -> void:
-	for kind in [EnemyManager.EnemyKind.SHADE, EnemyManager.EnemyKind.SWIFT, EnemyManager.EnemyKind.BRUTE]:
+	for kind in [EnemyManager.EnemyKind.SHADE, EnemyManager.EnemyKind.SWIFT, EnemyManager.EnemyKind.BRUTE,
+			EnemyManager.EnemyKind.WRAITH, EnemyManager.EnemyKind.GHOUL]:
 		var early := EnemyManager.kind_stats(kind, 1)
 		var late := EnemyManager.kind_stats(kind, 5)
 		check(late["hp"] > early["hp"], "kind %d hp grows with day" % kind)
@@ -90,6 +145,14 @@ func test_day_one_only_picks_shades() -> void:
 			"day 1 pick %d is a shade" % i)
 
 
+func test_new_kinds_never_pick_on_day_one() -> void:
+	var rng := GameRng.new_seeded(321)
+	for i in 200:
+		var kind := EnemyManager.pick_kind(rng, 1)
+		check(kind != EnemyManager.EnemyKind.WRAITH and kind != EnemyManager.EnemyKind.GHOUL,
+			"day 1 pick %d is never a wraith or ghoul" % i)
+
+
 func test_day_two_pool_widens_with_rust_weights() -> void:
 	var rng := GameRng.new_seeded(123)
 	var saw_other := false
@@ -98,19 +161,27 @@ func test_day_two_pool_widens_with_rust_weights() -> void:
 			saw_other = true
 	check(saw_other, "day 2 can pick swift or brute")
 
-	# Brute 25%, swift 35%, shade 40% (roll < 0.25 / < 0.6).
+	# Brute 25% and swift 35% keep their original roll windows; the tail that
+	# used to be all shade now splits into wraith 5%, ghoul 10% and shade 25%
+	# (roll < 0.25 / < 0.6 / < 0.65 / < 0.75).
 	var rng2 := GameRng.new_seeded(999)
 	var counts := {
 		EnemyManager.EnemyKind.SHADE: 0,
 		EnemyManager.EnemyKind.SWIFT: 0,
 		EnemyManager.EnemyKind.BRUTE: 0,
+		EnemyManager.EnemyKind.WRAITH: 0,
+		EnemyManager.EnemyKind.GHOUL: 0,
 	}
 	var n := 4000
 	for i in n:
 		counts[EnemyManager.pick_kind(rng2, 2)] += 1
 	check_almost(float(counts[EnemyManager.EnemyKind.BRUTE]) / n, 0.25, 0.03, "brute share")
 	check_almost(float(counts[EnemyManager.EnemyKind.SWIFT]) / n, 0.35, 0.03, "swift share")
-	check_almost(float(counts[EnemyManager.EnemyKind.SHADE]) / n, 0.40, 0.03, "shade share")
+	check_almost(float(counts[EnemyManager.EnemyKind.WRAITH]) / n, 0.05, 0.03, "wraith share")
+	check_almost(float(counts[EnemyManager.EnemyKind.GHOUL]) / n, 0.10, 0.03, "ghoul share")
+	check_almost(float(counts[EnemyManager.EnemyKind.SHADE]) / n, 0.25, 0.03, "shade share")
+	check(counts[EnemyManager.EnemyKind.WRAITH] > 0 and counts[EnemyManager.EnemyKind.GHOUL] > 0,
+		"the new kinds can spawn from day 2 on")
 
 
 func test_kills_drop_essence() -> void:
@@ -417,4 +488,78 @@ func test_brute_pounces_at_mid_range_then_recovers() -> void:
 	enemy.pos = Vector3(0.0, 0.0, 3.5)
 	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
 	check(enemy.pounce_cd > 0.0, "the pounce goes on cooldown at close range")
+	parent.free()
+
+
+func test_wraith_blinks_closer_but_never_past_the_player() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(31)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 2, rng, noop, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	enemy.kind = EnemyManager.EnemyKind.WRAITH
+	enemy.pos = Vector3(0.0, 0.0, 12.0)
+	enemy.blink_cd = 0.0
+	var before: float = Vector2(enemy.pos.x, enemy.pos.z).length()
+	_update(mgr, 0.05, Vector3.ZERO, true, 2, rng, noop, parent)
+	var after: float = Vector2(enemy.pos.x, enemy.pos.z).length()
+	check(after < before - 3.0, "the blink closes at least 3 m (got %f)" % (before - after))
+	check(enemy.pos.z > 0.0, "the blink never crosses the player")
+	check(enemy.blink_cd > 0.0, "the blink goes on cooldown")
+
+	# Right beside the player the hop is capped short of them.
+	enemy.pos = Vector3(0.0, 0.0, 5.0)
+	enemy.blink_cd = 0.0
+	_update(mgr, 0.05, Vector3.ZERO, true, 2, rng, noop, parent)
+	check(enemy.pos.z > 0.0, "a close blink stops in front of the player")
+
+	# Repeated blinks approach the player but never overtake them (the short
+	# loop stays under one spawn interval, so no other shade interferes).
+	enemy.pos = Vector3(0.0, 0.0, 12.0)
+	var min_z := 12.0
+	for i in 20:
+		enemy.blink_cd = 0.0
+		_update(mgr, 0.2, Vector3.ZERO, true, 2, rng, noop, parent)
+		min_z = minf(min_z, enemy.pos.z)
+	check(min_z > 0.0, "20 blinks never put the wraith past the player (min z %f)" % min_z)
+	check(Vector2(enemy.pos.x, enemy.pos.z).length() < 2.0,
+		"the repeated blinks bring the wraith to the player")
+	parent.free()
+
+
+func test_ghoul_lunges_at_mid_range() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(41)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	enemy.kind = EnemyManager.EnemyKind.GHOUL
+	enemy.pos = Vector3(0.0, 0.0, 5.0)
+	enemy.pounce_cd = 0.0
+	var ghoul_speed: float = EnemyManager.kind_stats(EnemyManager.EnemyKind.GHOUL, 1)["speed"]
+	_update(mgr, 0.2, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_almost(Vector2(enemy.pos.x, enemy.pos.z).length(), 5.0 - ghoul_speed * 1.8 * 0.2, 1e-2,
+		"the ghoul lunges at 1.8x speed inside 6 m")
+	check_eq(enemy.pounce_cd, 0.0, "the lunge stays ready while farther than 3 m")
+	enemy.pos = Vector3(0.0, 0.0, 2.5)
+	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
+	check(enemy.pounce_cd > 0.0, "the lunge goes on cooldown at close range")
+	parent.free()
+
+
+func test_spawning_new_kinds_keeps_a_known_model_and_name() -> void:
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(37)
+	for kind in [EnemyManager.EnemyKind.WRAITH, EnemyManager.EnemyKind.GHOUL]:
+		var enemy := mgr._spawn_enemy(Vector3.ZERO, kind, false, 2, rng, parent)
+		check_eq(enemy.kind, kind, "the spawned enemy keeps its kind")
+		check_eq(enemy.node.name, EnemyManager.kind_name(kind), "the visual is named after the kind")
+		check_eq(enemy.hp, EnemyManager.kind_stats(kind, 2)["hp"], "the spawn uses the kind hp")
 	parent.free()
