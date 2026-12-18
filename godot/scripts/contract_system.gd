@@ -76,13 +76,35 @@ const POOL := [
 		"reward_item_count": 4,
 		"notice": "Gua utara bergetar tiap malam. Penambang mendengar sesuatu menghitung langkah mereka dari dalam.",
 	},
+	{
+		"id": "kuburan_lama",
+		"title": "Hantu di Kuburan Lama",
+		"monster_kind": EnemyManager.EnemyKind.WRAITH,
+		"needed": 4,
+		"reward_xp": 130.0,
+		"reward_item": Inventory.ItemId.ESSENCE,
+		"reward_item_count": 3,
+		"notice": "Kuburan lama dingin sampai ke tulang sejak sebulan ini. Yang berani lewat malam-malam mendengar bisikan memanggil nama mereka.",
+	},
+	{
+		"id": "kandang_bangkai",
+		"title": "Pemakan Bangkai di Kandang",
+		"monster_kind": EnemyManager.EnemyKind.GHOUL,
+		"needed": 3,
+		"reward_xp": 95.0,
+		"reward_item": Inventory.ItemId.POTION,
+		"reward_item_count": 1,
+		"notice": "Kambing hilang dan kandang berlumur sesuatu yang bukan darah hewan. Sesuatu mengunyah di sana tiap gelap.",
+	},
 ]
 
 ## Indonesian display name per EnemyKind.
 const KIND_NAMES := {
 	EnemyManager.EnemyKind.SHADE: "Bayangan",
-	EnemyManager.EnemyKind.SWIFT: "Hantu Kabut",
+	EnemyManager.EnemyKind.SWIFT: "Rubah Cepat",
 	EnemyManager.EnemyKind.BRUTE: "Manusia Serigala",
+	EnemyManager.EnemyKind.WRAITH: "Hantu Kabut",
+	EnemyManager.EnemyKind.GHOUL: "Pemakan Bangkai",
 }
 
 ## Index of the first notice on the board (rotates on completion or by hand).
