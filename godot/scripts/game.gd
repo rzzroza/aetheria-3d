@@ -16,6 +16,8 @@ extends RefCounted
 const INTENT_KEYS := {
 	"attack": false,
 	"sign": -1,
+	"contract": "",
+	"upgrade": -1,
 	"quick_eat": false,
 	"respawn": false,
 	"sleep": false,
@@ -39,6 +41,8 @@ var enemies := EnemyManager.new()
 var signs := Signs.new()
 ## Weapon/armor upgrade tree.
 var upgrades := GearUpgrades.new()
+## Village guards: neutral until provoked, then they fight back.
+var guards := GuardSystem.new()
 ## Eleri, the sorceress companion (affinity, orders, support abilities).
 var companion := CompanionSystem.new()
 var buildings: Array = []
@@ -93,6 +97,7 @@ static func new_game(parent: Node3D, load_save: bool = true) -> Game:
 	game.resources = World.spawn_resources(parent, game.rng)
 	game.player = Player.spawn(parent)
 	game.companion.spawn_avatar(parent)
+	game.guards.spawn_avatars(parent)
 	if load_save:
 		var data := SaveSystem.load_data(game.save_path)
 		if not data.is_empty():
@@ -148,6 +153,10 @@ func update(dt: float, intent: Bot.IntentFrame) -> void:
 		place_item(intent.place)
 	if intent.craft >= 0:
 		craft_item(intent.craft)
+	if not intent.contract.is_empty():
+		accept_contract(intent.contract)
+	if intent.upgrade >= 0:
+		upgrade_gear(intent.upgrade)
 
 	# Night transition, debris, enemies and their hits.
 	var night := time.is_night()
@@ -167,6 +176,7 @@ func update(dt: float, intent: Bot.IntentFrame) -> void:
 	hurt_cd = maxf(hurt_cd - game_dt, 0.0)
 	_hurt_accum = 0.0
 	enemies.update(game_dt, player.pos, night, time.day, rng, _on_enemy_hit, parent)
+	guards.tick(game_dt, player.pos, _on_enemy_hit)
 	if _hurt_accum > 0.0:
 		trauma.add(0.5)
 		vignette = 0.25
@@ -311,6 +321,7 @@ func save_game() -> void:
 		"companion": companion.to_save(),
 		"contracts": contracts.to_save(),
 		"upgrades": upgrades.to_save(),
+		"guards": guards.to_save(),
 	}, save_path)
 
 
@@ -353,6 +364,7 @@ func apply_save(data: Dictionary) -> void:
 			buildings.append(World.Building.new(building["kind"], node, pos, yaw))
 	contracts.from_save(data.get("contracts", {}))
 	upgrades.from_save(data.get("upgrades", {}))
+	guards.from_save(data.get("guards", {}))
 	companion.from_save(data.get("companion", {}))
 
 
@@ -596,6 +608,7 @@ func _attack() -> void:
 	var forward := Vector3(sin(player.yaw), 0.0, cos(player.yaw))
 	particle_systems.combat_hit(player.pos + forward * 1.5 + Vector3(0.0, 1.0, 0.0), forward, parent)
 	_handle_deaths(enemies.damage_in_cone(player.pos, player.yaw, 2.6, damage))
+	_handle_deaths(guards.provoke(player.pos + forward * 1.5, 2.6, damage))
 
 
 ## Casts one sign if the player has the stamina: spends it, lets Signs apply

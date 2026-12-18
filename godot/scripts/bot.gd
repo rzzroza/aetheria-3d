@@ -21,9 +21,12 @@ class IntentFrame:
 	var sprint := false
 	var jump := false
 	var interact := false
-	## Edge intents. `sign` casts a Signs.Sign when >= 0.
+	## Edge intents. `sign` casts a Signs.Sign when >= 0; `contract` accepts a
+	## board contract id; `upgrade` buys a GearUpgrades.Line.
 	var attack := false
 	var sign := -1
+	var contract := ""
+	var upgrade := -1
 	var quick_eat := false
 	var respawn := false
 	var sleep := false
@@ -169,6 +172,9 @@ func priority_choice(s: Dictionary) -> int:
 ## Writes the frame for `action`: movement toward the action's target, the
 ## edge intents already decided at this level, and the anti-stuck correction.
 func _fill_frame(s: Dictionary, frame: IntentFrame, dt: float) -> void:
+	if _fresh_decision:
+		_manage_contracts(s, frame)
+		_manage_upgrades(s, frame)
 	match action:
 		Action.RESPAWN:
 			frame.respawn = true
@@ -192,6 +198,40 @@ func _fill_frame(s: Dictionary, frame: IntentFrame, dt: float) -> void:
 		Action.EXPLORE:
 			act_explore(s, frame)
 	_apply_anti_stuck(s, frame, dt)
+
+
+## Accepts the first board contract while none is active.
+func _manage_contracts(s: Dictionary, frame: IntentFrame) -> void:
+	var board: Array = s.get("contracts", [])
+	for entry in board:
+		if bool(entry.get("active", false)):
+			return
+	for entry in board:
+		frame.contract = str(entry.get("id", ""))
+		return
+
+
+## Buys the next tier of the first line the inventory can afford,
+## weapon first.
+func _manage_upgrades(s: Dictionary, frame: IntentFrame) -> void:
+	var inv: Inventory = s.get("inventory", null)
+	if inv == null:
+		return
+	var levels: Dictionary = s.get("upgrades", {})
+	for line in [GearUpgrades.Line.WEAPON, GearUpgrades.Line.ARMOR]:
+		var key := "weapon" if line == GearUpgrades.Line.WEAPON else "armor"
+		var tier := int(levels.get(key, 0))
+		var tiers: Array = GearUpgrades.TIERS[line]
+		if tier >= tiers.size():
+			continue
+		var affordable := true
+		for cost in tiers[tier]["costs"]:
+			if _count(inv, int(cost[0])) < int(cost[1]):
+				affordable = false
+				break
+		if affordable:
+			frame.upgrade = line
+			return
 
 
 ## FIGHT: chase the nearest enemy with sprint on, face it, and swing once

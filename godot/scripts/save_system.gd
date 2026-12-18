@@ -75,7 +75,7 @@ static func _from_save(raw: Dictionary) -> Dictionary:
 		"quest_progress": maxi(_whole(raw.get("quest_progress"), 0), 0),
 	}
 	# Optional sections owned by their subsystems: old saves omit them.
-	for key in ["companion", "contracts", "upgrades"]:
+	for key in ["companion", "contracts", "upgrades", "guards"]:
 		var section = raw.get(key)
 		if typeof(section) == TYPE_DICTIONARY and not section.is_empty():
 			data[key] = section
@@ -115,6 +115,7 @@ static func _to_save(data: Dictionary) -> Dictionary:
 		"companion": d.get("companion", {}),
 		"contracts": d.get("contracts", {}),
 		"upgrades": d.get("upgrades", {}),
+		"guards": d.get("guards", {}),
 	}
 
 
