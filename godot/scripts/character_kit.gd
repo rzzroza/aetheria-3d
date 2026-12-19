@@ -13,7 +13,10 @@ extends RefCounted
 const KIT_ROOT := "res://assets/models/character_kit/"
 const BODY_PATH := KIT_ROOT + "ours/body/Body.glb"
 const PARTS_DIR := KIT_ROOT + "ours/parts/"
+const TOOLS_DIR := KIT_ROOT + "ours/tools/"
 const ANIM_DIR := KIT_ROOT + "animations/"
+## Hand bone a tool attaches to (the skeleton ships handslot.l/r).
+const HAND_SLOT := "handslot.r"
 const MANIFEST_PATH := KIT_ROOT + "ours/manifest.json"
 const PRESETS_PATH := KIT_ROOT + "ours/presets.json"
 const ANIM_FILES := [
@@ -50,9 +53,11 @@ static func available() -> bool:
 
 
 ## Builds a composed character from the named preset (first preset when
-## unknown). `colors` overrides individual appearance colors. The returned
-## root is named after the body and already has its idle animation playing.
-static func build(preset_id := "", colors := {}) -> Node3D:
+## unknown). `colors` overrides individual appearance colors and `tool` names
+## a GLB in ours/tools/ to socket into the right hand ("" leaves it empty).
+## The returned root is named after the body and already has its idle
+## animation playing.
+static func build(preset_id := "", colors := {}, tool := "") -> Node3D:
 	var appearance := _appearance(preset_id)
 	if not colors.is_empty():
 		var merged: Dictionary = (appearance.get("colors", {}) as Dictionary).duplicate()
@@ -82,6 +87,8 @@ static func build(preset_id := "", colors := {}) -> Node3D:
 				child.free()
 	for slot in selected:
 		_dress(skeleton, selected[slot], color_map)
+	if tool != "":
+		_equip_tool(skeleton, tool)
 	_attach_animations(root)
 	return root
 
@@ -173,6 +180,22 @@ static func _dress(skeleton: Skeleton3D, part_id: String, colors: Dictionary) ->
 				(child as MeshInstance3D).skeleton = NodePath("..")
 				_paint(child, colors)
 	part.free()
+
+
+## Sockets a tool GLB onto the right hand slot bone. The tool GLB origin sits
+## at the grip, so it rides the bone transform as-is; fine rotation tweaks are
+## an editor-pass job (headless runs cannot see the result).
+static func _equip_tool(skeleton: Skeleton3D, tool_id: String) -> void:
+	var path := TOOLS_DIR + tool_id + ".glb"
+	if not ResourceLoader.exists(path) or skeleton.find_bone(HAND_SLOT) < 0:
+		return
+	var attachment := BoneAttachment3D.new()
+	attachment.name = "ToolSlot"
+	attachment.bone_name = HAND_SLOT
+	skeleton.add_child(attachment)
+	var tool := (load(path) as PackedScene).instantiate()
+	tool.name = "Tool_" + tool_id
+	attachment.add_child(tool)
 
 
 ## Overrides the mesh material color when its material name maps to a color.

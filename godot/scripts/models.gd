@@ -16,11 +16,53 @@ const CharacterKitScript := preload("res://scripts/character_kit.gd")
 ## Folder the generated GLBs live in (empty until real assets are dropped in).
 const DIR := "res://assets/models/"
 
-## GLB stem of each EnemyManager.EnemyKind, indexed by kind.
+## GLB stem of each EnemyManager.EnemyKind, indexed by kind. Only kinds
+## SHADE/SWIFT/BRUTE have dedicated silhouettes; WRAITH and GHOUL reuse the
+## primitive builders (see enemy()).
 const ENEMY_MODELS := ["shade", "swift", "brute"]
 
 ## Character-kit preset per enemy kind for the rigged path.
-const ENEMY_PRESETS := ["smith", "angler", "miner"]
+## One preset per EnemyKind: SHADE=old-man, SWIFT=islander, BRUTE=smith,
+## WRAITH=cook, GHOUL=farmer — each kind gets a unique preset.
+const ENEMY_PRESETS := ["old-man", "islander", "smith", "cook", "farmer"]
+
+## Signature tool per enemy kind, socketed into the right hand ("" = none):
+## the shade leans on a rod, the swift carries a net, the brute a hammer,
+## the wraith a spoon and the ghoul a pickaxe.
+const ENEMY_TOOLS := ["rod", "net", "hammer", "spoon", "pickaxe"]
+
+## Kinds: 0=SHADE, 1=SWIFT, 2=BRUTE, 3=WRAITH, 4=GHOUL.
+## Mapping from enemy kind index to preset + kind-specific color overrides.
+## The colors override shirt/trousers/boots (and skin if the preset has
+## exposed skin meshes) so each enemy kind has a distinct look.
+const ENEMY_KIND_COLORS := {
+	0: {  # SHADE
+		"shirt": "#6a0dad",
+		"trousers": "#4a2c5a",
+		"boots": "#2a1a3a",
+		"skin": "#a0522d",
+	},
+	1: {  # SWIFT
+		"shirt": "#b45f06",
+		"trousers": "#3d2f15",
+		"boots": "#1a1005",
+	},
+	2: {  # BRUTE
+		"shirt": "#5a5a5a",
+		"trousers": "#3a3a3a",
+		"boots": "#1a1a1a",
+	},
+	3: {  # WRAITH
+		"shirt": "#a8c8e8",
+		"trousers": "#7a9ab8",
+		"boots": "#4a6a88",
+	},
+	4: {  # GHOUL
+		"shirt": "#6b8e46",
+		"trousers": "#5a7a3a",
+		"boots": "#3a5a2a",
+	},
+}
 
 
 # ---------------------------------------------------------------------------
@@ -434,28 +476,37 @@ static func enemy(kind: int, body_mat: StandardMaterial3D = null, eye := Color.W
 	if mat == null:
 		mat = StandardMaterial3D.new()
 		mat.albedo_color = Color.WHITE
-	if kind < 0 or kind >= ENEMY_MODELS.size():
-		push_error("Models.enemy: unknown enemy kind %d (expected 0..%d)" % [kind, ENEMY_MODELS.size() - 1])
+	## Valid kinds: 0=SHADE, 1=SWIFT, 2=BRUTE, 3=WRAITH, 4=GHOUL
+	if kind < 0 or kind > 4:
+		push_error("Models.enemy: unknown enemy kind %d (expected 0..4)" % kind)
 	if rigged and CharacterKitScript.available():
-		var preset: String = ENEMY_PRESETS[clampi(kind, 0, ENEMY_PRESETS.size() - 1)]
-		return CharacterKitScript.build(preset, {
-			"shirt": mat.albedo_color,
-			"trousers": mat.albedo_color.darkened(0.45),
-			"boots": mat.albedo_color.darkened(0.6),
-		})
-	var name: String = ENEMY_MODELS[clampi(kind, 0, ENEMY_MODELS.size() - 1)]
-	var glb := load_model(name)
-	if glb != null:
-		_override_material(glb, mat)
-		return glb
+		var preset: String = ENEMY_PRESETS[kind]
+		var colors_override: Dictionary = ENEMY_KIND_COLORS.get(kind, {})
+		# Values stay String (hex) or Color; CharacterKit._paint converts them.
+		var overrides := {
+			"shirt": colors_override.get("shirt", mat.albedo_color),
+			"trousers": colors_override.get("trousers", mat.albedo_color.darkened(0.45)),
+			"boots": colors_override.get("boots", mat.albedo_color.darkened(0.6)),
+		}
+		if colors_override.has("skin"):
+			overrides["skin"] = colors_override["skin"]
+		return CharacterKitScript.build(preset, overrides, ENEMY_TOOLS[kind])
+	## Primitive path: only kinds 0-2 have dedicated GLBs (shade, swift, brute).
+	## WRAITH (3) and GHOUL (4) fall back to their silhouette code below.
+	if kind <= 2:
+		var name: String = ENEMY_MODELS[kind]
+		var glb := load_model(name)
+		if glb != null:
+			_override_material(glb, mat)
+			return glb
 	var node := Node3D.new()
 	node.name = "Shade"
 	match kind:
-		1:  # EnemyKind.SWIFT: a lean quadruped fox.
+		1:  # SWIFT: a lean quadruped fox.
 			_enemy_swift(node, mat, eye)
-		2:  # EnemyKind.BRUTE: a hulking golem with fists.
+		2, 4:  # BRUTE and GHOUL: a hulking golem with fists.
 			_enemy_brute(node, mat, eye)
-		_:  # EnemyKind.SHADE: a wraith with tail wisps.
+		_:  # SHADE or WRAITH: a wraith with tail wisps.
 			_enemy_shade(node, mat, eye)
 	return node
 

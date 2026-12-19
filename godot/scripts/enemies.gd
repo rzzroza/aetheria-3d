@@ -73,6 +73,8 @@ class Enemy:
 	## Remaining seconds of sign status effects (0 = unaffected).
 	var slow := 0.0
 	var stun := 0.0
+	## Animation drive of a rigged kit (null on primitive visuals).
+	var anim: AnimationPlayer
 
 
 ## Live shades, and the countdown to the next night spawn.
@@ -291,6 +293,10 @@ func update(dt: float, player_pos: Vector3, night: bool, day: int, rng: GameRng,
 			var flat := Vector2(dx, dz).length()
 			enemy.lunge_dir = Vector3(dx / maxf(flat, 1e-4), 0.0, dz / maxf(flat, 1e-4))
 			on_hit_player.call(st["damage"] + float(st.get("drain", 0.0)))
+			# Rigged kits swing their combat clip, then settle back to idle.
+			if enemy.anim != null and enemy.anim.has_animation("attack"):
+				enemy.anim.play("attack")
+				enemy.anim.queue("idle")
 
 		var ground := World.terrain_height(enemy.pos.x, enemy.pos.z)
 		enemy.pos.y = ground + 0.75 + sin(enemy.bob) * 0.08
@@ -399,7 +405,7 @@ func _spawn_enemy(pos: Vector3, kind: int, elite: bool, day: int, rng: GameRng,
 
 	var body_mat := StandardMaterial3D.new()
 	body_mat.albedo_color = body_color
-	var node := Models.enemy(_model_kind(kind), body_mat, eye_color, rigged_visuals)
+	var node := Models.enemy(kind, body_mat, eye_color, rigged_visuals)
 	node.name = kind_name(kind)
 	node.position = pos
 	node.scale = Vector3.ONE * float(st["scale"]) * (1.35 if elite else 1.0)
@@ -413,20 +419,9 @@ func _spawn_enemy(pos: Vector3, kind: int, elite: bool, day: int, rng: GameRng,
 	enemy.xp = float(st["xp"]) * (3.0 if elite else 1.0)
 	enemy.body_color = body_color
 	enemy.body_mat = body_mat
+	enemy.anim = node.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	enemy.bob = rng.range_f32(0.0, TAU)
 	return enemy
-
-
-## Models.enemy index for `kind`: the wraith reuses the shade silhouette and
-## the ghoul the brute one until they get dedicated models of their own.
-static func _model_kind(kind: int) -> int:
-	match kind:
-		EnemyKind.WRAITH:
-			return EnemyKind.SHADE
-		EnemyKind.GHOUL:
-			return EnemyKind.BRUTE
-		_:
-			return kind
 
 
 ## Removes the shade at `index` order-free like Rust's swap_remove and

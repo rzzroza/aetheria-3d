@@ -563,3 +563,47 @@ func test_spawning_new_kinds_keeps_a_known_model_and_name() -> void:
 		check_eq(enemy.node.name, EnemyManager.kind_name(kind), "the visual is named after the kind")
 		check_eq(enemy.hp, EnemyManager.kind_stats(kind, 2)["hp"], "the spawn uses the kind hp")
 	parent.free()
+
+
+func test_five_kinds_spawn_five_distinct_scales() -> void:
+	var kinds := [EnemyManager.EnemyKind.SHADE, EnemyManager.EnemyKind.SWIFT,
+		EnemyManager.EnemyKind.BRUTE, EnemyManager.EnemyKind.WRAITH,
+		EnemyManager.EnemyKind.GHOUL]
+	var stats_scales := {}
+	for kind in kinds:
+		var scale: float = EnemyManager.kind_stats(kind, 1)["scale"]
+		check(not stats_scales.has(scale), "kind %d has a unique stats scale (%f)" % [kind, scale])
+		stats_scales[scale] = kind
+	var mgr := EnemyManager.new()
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(53)
+	var node_scales := {}
+	for kind in kinds:
+		var enemy := mgr._spawn_enemy(Vector3.ZERO, kind, false, 1, rng, parent)
+		node_scales[enemy.node.scale.x] = kind
+	check_eq(node_scales.size(), 5, "five kinds spawn five distinct visual scales")
+	parent.free()
+
+
+func test_rigged_enemy_swings_its_combat_attack_clip() -> void:
+	# Needs the imported character kit; the primitive path has no animation.
+	if not CharacterKit.available():
+		return
+	var mgr := EnemyManager.new()
+	mgr.rigged_visuals = true
+	var parent := Node3D.new()
+	var rng := GameRng.new_seeded(59)
+	var noop := func(_dmg: float) -> void: pass
+	if not _update(mgr, 0.1, Vector3.ZERO, true, 1, rng, noop, parent):
+		parent.free()
+		return
+	var enemy = mgr.enemies[0]
+	if enemy.anim == null:
+		check(false, "the rigged shade has an animation drive")
+		parent.free()
+		return
+	check(enemy.anim.has_animation("attack"), "the enemy library carries the combat attack clip")
+	enemy.pos = Vector3(0.0, 0.0, 1.0)
+	_update(mgr, 0.05, Vector3.ZERO, true, 1, rng, noop, parent)
+	check_eq(enemy.anim.current_animation, "attack", "an attack swings the combat clip")
+	parent.free()
