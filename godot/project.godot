@@ -30,3 +30,9 @@ textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size.mobile=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=1
 textures/default_filters/anisotropic_filtering_level=2
+
+[live]
+
+; TikTok LIVE relay WebSocket URL (tools/tiktok_relay/relay.py). Empty keeps
+; LIVE mode off; e.g. "ws://127.0.0.1:8765" or the phone's LAN address.
+bridge_url=""

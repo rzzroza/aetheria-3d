@@ -117,6 +117,8 @@ class Hud extends Control:
 	var quest_label: Label
 	## Second tracker line: active contract or companion, plus upgrade tiers.
 	var journal_label: Label
+	## LIVE overlay line (status, vote tally, last event); hidden while off.
+	var live_label: Label
 	var vignette: Control
 	var gather_bar: Control
 	var gather_fill: ColorRect
@@ -188,6 +190,9 @@ class Hud extends Control:
 		toast = _make_toast()
 		add_child(toast)
 
+		live_label = _make_live_line()
+		add_child(live_label)
+
 	## Refreshes every dynamic HUD element from the current game state.
 	## `gather_progress` 0 (or less) hides the gather bar; above 0 it shows
 	## and clamps to 1.
@@ -227,6 +232,13 @@ class Hud extends Control:
 		var text := " | ".join(parts)
 		if journal_label.text != text:
 			journal_label.text = text
+
+	## Shows the LIVE overlay line (status, vote tally, last event) and hides
+	## it again when there is nothing to show (LIVE mode off).
+	func update_live(text: String) -> void:
+		live_label.visible = not text.is_empty()
+		if live_label.text != text:
+			live_label.text = text
 
 	## Shows `text` in the center banner; it hides itself after BANNER_SECONDS.
 	func show_banner(text: String) -> void:
@@ -353,6 +365,16 @@ class Hud extends Control:
 		label.add_theme_color_override("font_outline_color", Color.BLACK)
 		label.add_theme_constant_override("outline_size", 4)
 		label.visible = false
+		return label
+
+	## Small LIVE status line under the toast (status, vote tally, last event),
+	## hidden until LIVE mode is on. Kept out of the top-left block, which has
+	## no room left before the craft panel at y=196.
+	func _make_live_line() -> Label:
+		var label := _make_toast()
+		label.name = "Live"
+		label.offset_top = 158.0
+		label.offset_bottom = 178.0
 		return label
 
 

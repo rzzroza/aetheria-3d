@@ -47,6 +47,10 @@ var guards := GuardSystem.new()
 var companion := CompanionSystem.new()
 ## Branching NPC dialogue runner (trees live in DialogueSystem.TREES).
 var dialogue := DialogueSystem.new()
+## TikTok LIVE director: off until live/bridge_url is configured, so headless
+## tests and offline play never open a socket. It turns gifts and comments
+## into the same actions the UI calls (add_xp, inventory.add, the clock).
+var live: LiveDirector = LiveDirector.new(LiveDirector.load_rules())
 var buildings: Array = []
 var resources: Array = []
 var rng: GameRng
@@ -96,6 +100,8 @@ static func new_game(parent: Node3D, load_save: bool = true) -> Game:
 	game.parent = parent
 	game.enemies.rigged_visuals = true
 	game.rng = GameRng.new_seeded(Time.get_ticks_usec() ^ GameRng.DEFAULT_SEED)
+	# LIVE mode is opt-in: an empty URL leaves the bridge disabled.
+	game.live.configure(str(ProjectSettings.get_setting("live/bridge_url", "")))
 	World.build_terrain(parent)
 	game.resources = World.spawn_resources(parent, game.rng)
 	game.player = Player.spawn(parent)
@@ -117,6 +123,9 @@ func update(dt: float, intent: Bot.IntentFrame) -> void:
 	var frozen := hit_stop.tick(real_dt)
 	var game_dt := 0.0 if frozen else real_dt
 	time.advance(game_dt)
+	# LIVE events run on real time (cooldowns are wall-clock seconds) and are
+	# a cheap no-op while the bridge is disabled.
+	live.poll(real_dt, self)
 
 	# Quick-eat (the human Q order) and the bot's targeted eat share the
 	# same consume functions.
@@ -390,6 +399,12 @@ func apply_save(data: Dictionary) -> void:
 ## current time of day; the presentation layer applies them.
 func sky_ambient() -> Array[Color]:
 	return TimeOfDay.sky_and_ambient(time.sun_elevation())
+
+
+## One small HUD line for the LIVE feed: status, vote tally, last event
+## ("" while LIVE mode is off).
+func live_hud_text() -> String:
+	return live.hud_text()
 
 
 # ---------------------------------------------------------------------------

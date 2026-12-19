@@ -1,0 +1,14 @@
+{
+	"cooldown_secs": 5.0,
+	"votes_needed": 3,
+	"gifts": {
+		"Rose": {"xp": 10, "item": 2, "item_count": 1},
+		"TikTok": {"xp": 25, "item": 4, "item_count": 2},
+		"Finger Heart": {"xp": 15},
+		"Galaxy": {"xp": 100, "item": 17, "item_count": 1}
+	},
+	"votes": {
+		"siang": "day",
+		"malam": "night"
+	}
+}
